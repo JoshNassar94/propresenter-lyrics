@@ -1,0 +1,6 @@
+# Look saved from settings.html on this machine (defaults live in config.js)
+settings.json
+settings.json.tmp
+
+.DS_Store
+node_modules/

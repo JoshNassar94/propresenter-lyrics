@@ -1,0 +1,77 @@
+// Worship Lyrics: settings.
+// Any value here can also be overridden from the URL, which is handy for OBS/vMix:
+//   index.html?mock=1
+//   index.html?host=192.168.1.20&port=50001&fontSize=6vh&background=%23000000
+window.LYRICS_CONFIG = {
+  // ProPresenter connection (ProPresenter > Settings > Network > "Enable Network", note the port)
+  host: '127.0.0.1',
+  port: 57807,
+  // 'auto'   = try ProPresenter directly, then fall back to the bundled proxy (serve.mjs)
+  // 'direct' = browser talks straight to ProPresenter
+  // 'proxy'  = go through serve.mjs (avoids any CORS problems)
+  connection: 'auto',
+  useStream: true,      // use POST /v1/status/updates streaming (polling always runs alongside as a safety net)
+  pollMs: 100,          // slide_index polling interval
+
+  // Mock mode (no ProPresenter needed)
+  mock: false,
+  mockIntervalMs: 3000, // auto-advance speed in mock mode (0 = manual only, use arrow keys)
+
+  // Typography
+  fontFamily: '"Inter", "Helvetica Neue", Helvetica, Arial, sans-serif',
+  fontWeight: 800,
+  fontSize: '5.5vh',
+  lineHeight: 1.18,
+  letterSpacing: '-0.015em',
+  textAlign: 'left',          // left | center | right
+  textTransform: 'none',      // none | uppercase
+  maxWidth: '84vw',
+  paddingX: '8vw',
+  slideGap: '0.85em',         // space between slides in the column
+  anchor: 0.5,                // where the active slide sits vertically (0 = top, 0.5 = middle, 1 = bottom)
+
+  // Colors
+  background: 'transparent',  // 'transparent' for OBS/vMix keying, or e.g. '#000000' for NDI/room screens
+  activeColor: '#ffffff',
+  aboveColor: '#ffffff',      // previous (already sung) slides
+  belowColor: '#ffffff',      // upcoming slides
+  textShadow: '0 2px 24px rgba(0,0,0,0.35)', // 'none' to disable
+
+  // Previous slides (above the current one)        // Upcoming slides (below it)
+  aboveCount: 2,          // how many stay visible     belowCount: see below
+  aboveOpacity: 0.38,     // brightness of the nearest one (0..1)
+  aboveFade: 0.32,        // each further slide is this much dimmer (0.32 = 32% dimmer)
+  aboveMinOpacity: 0,     // never dimmer than this
+  blurPx: 2,              // blur of the nearest one; grows for slides further away
+  aboveScale: 0.96,       // size relative to the current slide
+  belowCount: 3,
+  belowOpacity: 0.5,
+  belowFade: 0.12,
+  belowMinOpacity: 0.32,
+  belowBlurPx: 0.6,
+  belowScale: 0.96,
+
+  // Rendering: 'auto' picks 'lite' inside ProPresenter's Web element (no blur/mask/scale, which it
+  // can't draw smoothly) and 'full' in normal browsers. Force with 'full' or 'lite'.
+  effects: 'auto',
+
+  // Motion
+  scrollMs: 520,                          // base duration of the column move
+  easing: 'cubic-bezier(0.22, 0.8, 0.26, 1)',
+
+  // Which ProPresenter slides to hide
+  hideEmptySlides: true,
+  hideDisabledSlides: true,
+  hideGroupPattern: '^(title|blank)$',   // regex (case-insensitive) on the group name
+  hideLabelPattern: '^(title|blank)$',   // regex (case-insensitive) on the slide label
+  skipFirstSlide: false,                 // set true if your songs start with an unlabeled title slide
+
+  // When the operator lands on a hidden slide (blank/title):
+  //   'dim'  = keep position, dim everything   'hold' = keep last slide highlighted
+  onHiddenSlide: 'dim',
+  // When ProPresenter is cleared (no active slide): 'fade' the whole column out, or 'hold'
+  onClear: 'fade',
+
+  telemetry: false,      // true = report frame timing to serve.mjs (diagnostics)
+  showStatus: false,     // small connection badge (also enabled with ?debug=1). Keep off for broadcast.
+};

@@ -1,0 +1,639 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lyrics Look Settings</title>
+<script src="config.js"></script>
+<style>
+  :root {
+    --bg: #111214; --panel: #1a1b1f; --line: #2a2c31; --text: #e8e8ea; --muted: #8b8d94;
+    --accent: #4f8cff; --danger: #e5534b; --ok: #3fb950;
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
+    font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
+  body { display: grid; grid-template-columns: minmax(470px, 33vw) 1fr; grid-template-rows: auto 1fr; height: 100vh; }
+
+  header {
+    grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+    padding: 10px 16px; border-bottom: 1px solid var(--line); background: var(--panel);
+  }
+  header h1 { font-size: 15px; margin: 0 12px 0 0; font-weight: 650; }
+  header .spacer { flex: 1; }
+  #state { color: var(--muted); font-size: 12px; min-width: 120px; }
+  #state.dirty { color: #e3b341; }
+  #state.saved { color: var(--ok); }
+  #state.error { color: var(--danger); }
+
+  button, select, input[type=text] {
+    font: inherit; color: var(--text); background: #26282d; border: 1px solid #383a40;
+    border-radius: 6px; padding: 6px 10px;
+  }
+  button { cursor: pointer; }
+  button:hover { background: #2e3036; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  button.primary:hover { filter: brightness(1.1); }
+  button.primary:disabled { opacity: .45; cursor: default; filter: none; }
+  button.danger { color: #ffb4ae; }
+  .group-btns { display: flex; gap: 6px; align-items: center; }
+
+  #controls { overflow-y: auto; border-right: 1px solid var(--line); padding: 4px 0 40px; }
+  details { border-bottom: 1px solid var(--line); }
+  summary { cursor: pointer; padding: 16px 22px; font-weight: 650; list-style: none; user-select: none; }
+  summary::-webkit-details-marker { display: none; }
+  summary::before { content: '▸'; display: inline-block; width: 14px; color: var(--muted); transition: transform .15s; }
+  details[open] summary::before { transform: rotate(90deg); }
+  .rows { padding: 2px 22px 22px; display: grid; gap: 16px; }
+  .row { display: grid; grid-template-columns: 180px 1fr 96px; gap: 14px; align-items: center; }
+  .row label { color: var(--muted); }
+  .row.wide { grid-template-columns: 180px 1fr; }
+  .row input[type=range] { width: 100%; accent-color: var(--accent); }
+  .num { display: flex; align-items: center; gap: 4px; justify-content: flex-end; }
+  .num input { width: 64px; text-align: right; font: inherit; font-variant-numeric: tabular-nums; color: var(--text);
+    background: #26282d; border: 1px solid #383a40; border-radius: 6px; padding: 4px 6px; }
+  .num input::-webkit-inner-spin-button { display: none; }
+  .num span { color: var(--muted); font-size: 12px; min-width: 18px; }
+  .row select, .row input[type=text] { width: 100%; }
+  .row input[type=color] { width: 44px; height: 28px; padding: 0; border: 1px solid #383a40; border-radius: 6px; background: none; }
+  .inline { display: flex; align-items: center; gap: 8px; }
+  .note { color: var(--muted); font-size: 12px; margin: 0; }
+  .help { display: inline-block; width: 14px; height: 14px; margin-left: 4px; border-radius: 50%; border: 1px solid #4a4c53;
+    color: var(--muted); font-size: 10px; line-height: 12px; text-align: center; cursor: help; vertical-align: 1px; }
+  summary { display: flex; align-items: center; }
+  summary .sec-title { flex: 1; }
+  summary .sec-reset + .sec-reset { margin-left: 6px; }
+  summary .sec-reset { font-size: 11px; font-weight: 500; padding: 3px 8px; color: var(--muted); }
+  .live { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 6px; border: 1px solid #383a40; cursor: pointer; user-select: none; }
+  .live input { accent-color: var(--ok); margin: 0; }
+  .live.on { border-color: #2f6f3a; background: #16261a; color: #9be3a8; }
+  .hidden { display: none !important; }
+
+  main { display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: 16px; gap: 10px; }
+  .preview-bar { display: flex; align-items: center; gap: 8px; color: var(--muted); }
+  .preview-bar .spacer { flex: 1; }
+  #frameBox {
+    position: relative; width: 100%; max-height: 100%; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 8px;
+    border: 1px solid var(--line);
+    background: repeating-conic-gradient(#25262a 0% 25%, #1c1d20 0% 50%) 0 0 / 24px 24px;
+  }
+  #frameBox.bg-dark { background: #000; }
+  #frameBox.bg-photo { background: linear-gradient(135deg, #3a4a6b, #6b4a5a 50%, #2f5a4f); }
+  #preview { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; border: 0; transform-origin: 0 0; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Lyrics look</h1>
+  <div class="group-btns">
+    <label for="presetSel" style="color:var(--muted)">Preset</label>
+    <select id="presetSel"><option value="">—</option></select>
+    <button id="loadPreset" title="Load the chosen preset into the editor">Load</button>
+    <button id="savePreset" title="Save the current editor values as a named preset">Save as…</button>
+    <button id="deletePreset" class="danger" title="Delete the chosen preset">Delete</button>
+  </div>
+  <div class="spacer"></div>
+  <button id="undo" title="Undo (⌘Z)" disabled>↶ Undo</button>
+  <button id="redo" title="Redo (⇧⌘Z)" disabled>↷ Redo</button>
+  <span id="state">Loading…</span>
+  <label class="live" id="liveBox" title="On: every change goes straight to OBS/NDI/ProPresenter. Off: changes stay in the preview until you click Apply.">
+    <input type="checkbox" id="live"> Live</label>
+  <button id="revert" title="Throw away changes that haven't been applied">Revert</button>
+  <button id="defaults" title="Put every setting back to its default">All defaults</button>
+  <button id="apply" class="primary" disabled>Apply to output</button>
+</header>
+
+<div id="controls"></div>
+
+<main>
+  <div class="preview-bar">
+    <span>Preview (1920×1080, demo songs)</span>
+    <button id="prev" title="Previous slide">◀</button>
+    <button id="next" title="Next slide">▶</button>
+    <button id="pause" title="Pause or resume auto-advance">Pause</button>
+    <span class="spacer"></span>
+    <label for="behind">Behind</label>
+    <select id="behind">
+      <option value="checker">Checkerboard</option>
+      <option value="dark">Black</option>
+      <option value="photo">Color backdrop</option>
+    </select>
+  </div>
+  <div id="frameBox"><iframe id="preview" src="index.html?mock=1&amp;preview=1" title="Lyrics preview"></iframe></div>
+  <p class="note">Changes show here right away. With <b>Live</b> on they also go straight to OBS, NDI and ProPresenter; with it off, nothing leaves this page until you click <b>Apply to output</b>.
+    Fonts must be installed on the computer running OBS.</p>
+</main>
+
+<script>
+'use strict';
+
+const DEFAULTS = Object.assign({}, window.LYRICS_CONFIG);
+const $ = (s) => document.querySelector(s);
+
+/* ---------------------------------------------------------------- helpers */
+
+const unitOf = (v) => (String(v).match(/[a-z%]+$/i) || [''])[0];
+const numOf = (v) => parseFloat(v);
+function hexToRgb(hex) {
+  let h = hex.replace('#', '');
+  if (h.length === 3) h = h.split('').map((c) => c + c).join('');
+  return [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16));
+}
+function toHex(color, fallback = '#000000') {
+  if (/^#[0-9a-f]{6}$/i.test(color)) return color.toLowerCase();
+  if (/^#[0-9a-f]{3}$/i.test(color)) return '#' + color.slice(1).split('').map((c) => c + c).join('').toLowerCase();
+  const m = String(color).match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i);
+  if (m) return '#' + m.slice(1, 4).map((n) => Number(n).toString(16).padStart(2, '0')).join('');
+  return fallback;
+}
+
+// text-shadow is one CSS string in config.js; the editor splits it into parts.
+function parseShadow(s) {
+  const out = { on: false, x: 0, y: 2, blur: 24, color: '#000000', alpha: 0.35 };
+  if (!s || s === 'none') return out;
+  const m = String(s).match(/^\s*(-?[\d.]+)(?:px)?\s+(-?[\d.]+)(?:px)?\s+([\d.]+)(?:px)?\s+(.+)$/);
+  if (!m) return Object.assign(out, { on: true });
+  const color = m[4].trim();
+  const a = color.match(/rgba\([^)]*,\s*([\d.]+)\s*\)/i);
+  return { on: true, x: +m[1], y: +m[2], blur: +m[3], color: toHex(color), alpha: a ? +a[1] : 1 };
+}
+function shadowString(p) {
+  if (!p.on) return 'none';
+  const [r, g, b] = hexToRgb(p.color);
+  return `${p.x}px ${p.y}px ${p.blur}px rgba(${r},${g},${b},${p.alpha})`;
+}
+
+/* ---------------------------------------------------------------- controls */
+
+const FONTS = [
+  ['"Inter", "Helvetica Neue", Helvetica, Arial, sans-serif', 'Inter (falls back to Helvetica Neue)'],
+  ['"Helvetica Neue", Helvetica, Arial, sans-serif', 'Helvetica Neue'],
+  ['-apple-system, "SF Pro Display", system-ui, sans-serif', 'San Francisco (system)'],
+  ['"Avenir Next", Avenir, sans-serif', 'Avenir Next'],
+  ['"Gill Sans", "Gill Sans MT", sans-serif', 'Gill Sans'],
+  ['Futura, "Trebuchet MS", sans-serif', 'Futura'],
+  ['"Montserrat", "Avenir Next", sans-serif', 'Montserrat'],
+  ['"Proxima Nova", "Avenir Next", sans-serif', 'Proxima Nova'],
+  ['"Gotham", "Avenir Next", sans-serif', 'Gotham'],
+  ['Arial, Helvetica, sans-serif', 'Arial'],
+  ['Verdana, sans-serif', 'Verdana'],
+  ['Georgia, serif', 'Georgia'],
+  ['"Baskerville", Georgia, serif', 'Baskerville'],
+  ['Didot, "Bodoni 72", serif', 'Didot'],
+];
+
+// Each control edits one config key. Lengths keep their CSS unit (e.g. '5.5vh').
+// Previous (above) and upcoming (below) slides have the same settings, stored under these keys.
+const SIDE_KEYS = {
+  above: { count: 'aboveCount', color: 'aboveColor', opacity: 'aboveOpacity', fade: 'aboveFade', min: 'aboveMinOpacity', blur: 'blurPx', scale: 'aboveScale' },
+  below: { count: 'belowCount', color: 'belowColor', opacity: 'belowOpacity', fade: 'belowFade', min: 'belowMinOpacity', blur: 'belowBlurPx', scale: 'belowScale' },
+};
+function sideControls(side, name, where, further) {
+  const k = SIDE_KEYS[side];
+  const extra = side === 'below' ? ' Also used while a blank or title slide is showing.' : '';
+  return [
+    { key: k.count, label: 'Slides shown', type: 'range', min: 0, max: 20, step: 1,
+      tip: `How many slides ${where} stay visible. The rest are hidden.` },
+    { key: k.color, label: 'Color', type: 'color', tip: `Text color of the slides ${where}.` + extra },
+    { key: k.opacity, label: 'Brightness', type: 'range', min: 0, max: 1, step: 0.01, pct: true,
+      tip: `Brightness of the nearest ${name.toLowerCase()} slide (100% = as bright as the current slide).` + extra },
+    { key: k.fade, label: 'Extra fade per slide', type: 'range', min: 0, max: 1, step: 0.01, pct: true,
+      tip: `Each slide ${further} is this much dimmer than the one before it. 0% = all equally bright.` },
+    { key: k.min, label: 'Minimum brightness', type: 'range', min: 0, max: 1, step: 0.01, pct: true,
+      tip: `However far away, slides ${where} never get dimmer than this.` },
+    { key: k.blur, label: 'Blur', type: 'range', min: 0, max: 30, step: 0.1, suffix: 'px',
+      tip: `Softens the nearest slide; slides ${further} get a little softer each (up to 3×).` },
+    { key: k.scale, label: 'Size', type: 'range', min: 0.3, max: 1.5, step: 0.005, pct: true,
+      tip: `Size of these slides compared with the current slide. A little smaller makes the current slide stand out.` },
+  ];
+}
+
+const SECTIONS = [
+  ['Text', true, [
+    { key: 'fontFamily', label: 'Font', type: 'font', tip: 'Typeface for the lyrics. It must be installed on the computer running OBS.' },
+    { key: 'fontWeight', label: 'Weight', type: 'select', options: [[100, 'Thin 100'], [200, 'Extra light 200'], [300, 'Light 300'], [400, 'Regular 400'], [500, 'Medium 500'], [600, 'Semibold 600'], [700, 'Bold 700'], [800, 'Extra bold 800'], [900, 'Black 900']], number: true,
+      tip: 'How thick the letters are. Some fonts only come in a few weights.' },
+    { key: 'fontSize', label: 'Size', type: 'range', min: 1, max: 30, step: 0.1, unit: 'vh', tip: 'Text size as a percentage of the screen height, so it looks the same at any resolution.' },
+    { key: 'lineHeight', label: 'Line spacing', type: 'range', min: 0.5, max: 3, step: 0.01, suffix: '×', tip: 'Space between the two lines of the same slide, as a multiple of the text size.' },
+    { key: 'letterSpacing', label: 'Letter spacing', type: 'range', min: -0.3, max: 1, step: 0.005, unit: 'em', tip: 'Extra space between letters. Negative values pull them closer.' },
+    { key: 'textTransform', label: 'Case', type: 'select', options: [['none', 'As typed'], ['uppercase', 'ALL CAPS']], tip: 'Show the lyrics as typed in ProPresenter, or force all capitals.' },
+    { key: 'textAlign', label: 'Alignment', type: 'select', options: [['left', 'Left'], ['center', 'Center'], ['right', 'Right']], tip: 'Which side the lines line up on.' },
+  ]],
+  ['Spacing & position', true, [
+    { key: 'slideGap', label: 'Gap between slides', type: 'range', min: 0, max: 8, step: 0.05, unit: 'em', tip: 'Empty space between one slide and the next, relative to the text size.' },
+    { key: 'paddingX', label: 'Side margin', type: 'range', min: 0, max: 50, step: 0.5, unit: 'vw', tip: 'Distance from the edge of the screen to the text, as a percentage of the screen width.' },
+    { key: 'maxWidth', label: 'Max line width', type: 'range', min: 5, max: 100, step: 1, unit: 'vw', tip: 'Longest a line can get before it wraps, as a percentage of the screen width.' },
+    { key: 'anchor', label: 'Current slide position', type: 'range', min: 0, max: 1, step: 0.01, pct: true, suffix: '% down',
+      tip: 'Where the current slide sits on screen: 50% is the middle, lower numbers move it up.' },
+  ]],
+  ['Colors', true, [
+    { key: 'activeColor', label: 'Current slide', type: 'color', tip: 'Color of the slide being sung now.' },
+    { key: 'background', label: 'Background', type: 'background', tip: 'Transparent lets OBS/vMix key the lyrics over video. Pick a color for a solid background.' },
+  ]],
+  ['Drop shadow', true, [
+    { key: 'textShadow', type: 'shadow' },
+  ]],
+  ['Previous slides', true, sideControls('above', 'Previous', 'already sung, above the current one', 'further up'), { copy: 'below' }],
+  ['Upcoming slides', true, sideControls('below', 'Upcoming', 'still to come, below the current one', 'further down'), { copy: 'above' }],
+  ['Motion', true, [
+    { key: 'scrollMs', label: 'Scroll time', type: 'range', min: 0, max: 4000, step: 10, suffix: 'ms',
+      tip: 'How long the column takes to glide to the new slide. Lower is snappier.' },
+  ]],
+];
+function pct(v) { return Math.round(v * 100) + '%'; }
+const KEYS = SECTIONS.flatMap(([, , cs]) => cs.map((c) => c.key));
+
+let draft = {};        // what the editor shows (full set of keys)
+let saved = {};        // what is applied to output (full set of keys)
+let presets = {};
+const setters = [];    // functions that push draft values back into the controls
+
+function el(tag, attrs = {}, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === 'on') for (const [ev, fn] of Object.entries(v)) e.addEventListener(ev, fn);
+    else if (v !== undefined) e[k] = v;
+  }
+  e.append(...kids);
+  return e;
+}
+
+/* Undo/redo: each entry is a full snapshot of the draft. Dragging one slider makes one step, not hundreds. */
+const history = { past: [], future: [], lastKey: null, lastAt: 0 };
+function remember(key) {
+  const now = Date.now();
+  const coalesce = key && key === history.lastKey && now - history.lastAt < 1000;
+  history.lastKey = key; history.lastAt = now;
+  if (coalesce) return;
+  history.past.push(Object.assign({}, draft));
+  if (history.past.length > 200) history.past.shift();
+  history.future = [];
+}
+function undo() {
+  if (!history.past.length) return;
+  history.future.push(Object.assign({}, draft));
+  draft = history.past.pop(); history.lastKey = null;
+  refresh(true);
+}
+function redo() {
+  if (!history.future.length) return;
+  history.past.push(Object.assign({}, draft));
+  draft = history.future.pop(); history.lastKey = null;
+  refresh(true);
+}
+
+function change(key, value) {
+  if (draft[key] === value) return;
+  remember(key);
+  draft[key] = value;
+  refresh();
+}
+// several keys at once (defaults, presets, revert): one undo step
+function setMany(values, why) {
+  const next = Object.assign({}, draft, values);
+  if (same(next, draft)) return;
+  remember(null); history.lastKey = null;
+  draft = next;
+  refresh(true);
+  if (why) setState(why + (live ? '' : ': click Apply to use it'), live ? 'saved' : 'dirty');
+}
+
+function buildControls() {
+  const root = $('#controls');
+  for (const [title, open, controls, opts = {}] of SECTIONS) {
+    const rows = el('div', { className: 'rows' });
+    for (const c of controls) rows.append(buildControl(c));
+    const reset = el('button', { type: 'button', className: 'sec-reset', textContent: 'Defaults', title: `Put the ${title} settings back to their defaults` });
+    reset.addEventListener('click', (e) => {
+      e.preventDefault(); e.stopPropagation();   // don't open/close the section
+      const keys = controls.map((c) => c.key);
+      if (keys.every((k) => draft[k] === DEFAULTS[k])) return setState(`${title} is already at defaults`);
+      if (!confirm(`Reset the “${title}” settings to their defaults?` + (live ? '\n\nLive is on, so the screens change right away.' : ''))) return;
+      setMany(Object.fromEntries(keys.map((k) => [k, DEFAULTS[k]])), 'Reset ' + title);
+    });
+    const head = el('summary', {}, el('span', { className: 'sec-title', textContent: title }));
+    if (opts.copy) {
+      const from = opts.copy, to = from === 'above' ? 'below' : 'above';
+      const fromName = from === 'above' ? 'Previous' : 'Upcoming';
+      const copy = el('button', { type: 'button', className: 'sec-reset', textContent: `Copy from ${fromName.toLowerCase()}`,
+        title: `Make every ${title} setting match the ${fromName} slides settings` });
+      copy.addEventListener('click', (e) => {
+        e.preventDefault(); e.stopPropagation();
+        const values = Object.fromEntries(Object.keys(SIDE_KEYS[to]).map((n) => [SIDE_KEYS[to][n], draft[SIDE_KEYS[from][n]]]));
+        if (Object.entries(values).every(([k, v]) => draft[k] === v)) return setState(`${title} already match`);
+        setMany(values, `Copied ${fromName} settings to ${title} (⌘Z to undo)`);
+      });
+      head.append(copy);
+    }
+    head.append(reset);
+    root.append(el('details', { open }, head, rows));
+  }
+}
+
+function buildControl(c) {
+  const id = 'c-' + c.key;
+  const label = el('label', { htmlFor: id, textContent: c.label || '', title: c.tip || '' });
+  if (c.tip) label.append(el('span', { className: 'help', textContent: '?', title: c.tip }));
+
+  if (c.type === 'range') {
+    const unit = c.unit || '';
+    const f = sliderField(Object.assign({ id }, c), (n) => change(c.key, unit ? n + unit : n));
+    setters.push(() => {
+      const v = draft[c.key];
+      let n = numOf(v);
+      if (unit && unitOf(v) && unitOf(v) !== unit) n = numOf(DEFAULTS[c.key]);  // unknown unit: start from default
+      f.sync(n);
+    });
+    return el('div', { className: 'row' }, label, f.slider, f.box);
+  }
+
+  if (c.type === 'select') {
+    const sel = el('select', { id, on: { change: () => change(c.key, c.number ? Number(sel.value) : sel.value) } },
+      ...c.options.map(([v, t]) => el('option', { value: v, textContent: t })));
+    setters.push(() => { sel.value = draft[c.key]; });
+    return el('div', { className: 'row wide' }, label, sel);
+  }
+
+  if (c.type === 'color') {
+    const input = el('input', { type: 'color', id, on: { input: () => change(c.key, input.value) } });
+    setters.push(() => { input.value = toHex(draft[c.key], '#ffffff'); });
+    return el('div', { className: 'row wide' }, label, el('div', { className: 'inline' }, input));
+  }
+
+  if (c.type === 'background') {
+    const transparent = el('input', { type: 'checkbox', id: id + '-t' });
+    const color = el('input', { type: 'color', id });
+    const update = () => { color.disabled = transparent.checked; change(c.key, transparent.checked ? 'transparent' : color.value); };
+    transparent.addEventListener('change', update);
+    color.addEventListener('input', update);
+    setters.push(() => {
+      const v = draft[c.key];
+      transparent.checked = v === 'transparent';
+      color.disabled = transparent.checked;
+      if (v !== 'transparent') color.value = toHex(v);
+    });
+    return el('div', { className: 'row wide' }, label, el('div', { className: 'inline' }, color,
+      transparent, el('label', { htmlFor: id + '-t', textContent: 'Transparent (keying)' })));
+  }
+
+  if (c.type === 'font') {
+    const sel = el('select', { id });
+    const custom = el('input', { type: 'text', placeholder: 'Font name, e.g. "Bebas Neue"', style: 'margin-top:6px; display:none' });
+    const localBtn = el('button', { type: 'button', textContent: 'List fonts on this computer', style: 'margin-top:6px' });
+    const fill = (list) => {
+      sel.textContent = '';
+      sel.append(...list.map(([v, t]) => el('option', { value: v, textContent: t })), el('option', { value: '__custom', textContent: 'Other…' }));
+    };
+    fill(FONTS);
+    const syncCustom = () => { custom.style.display = sel.value === '__custom' ? '' : 'none'; };
+    sel.addEventListener('change', () => {
+      syncCustom();
+      if (sel.value === '__custom') { custom.focus(); if (custom.value.trim()) change(c.key, cssFamily(custom.value)); }
+      else change(c.key, sel.value);
+    });
+    custom.addEventListener('input', () => { if (custom.value.trim()) change(c.key, cssFamily(custom.value)); });
+    // Chrome/Edge can list installed fonts (asks permission first). Safari can't, so the button hides there.
+    if (!('queryLocalFonts' in window)) localBtn.style.display = 'none';
+    localBtn.addEventListener('click', async () => {
+      try {
+        const fonts = await window.queryLocalFonts();
+        const families = [...new Set(fonts.map((f) => f.family))].sort((a, b) => a.localeCompare(b));
+        fill([...FONTS, ...families.map((f) => [cssFamily(f), f])]);
+        setters.forEach((s) => s());
+        localBtn.textContent = families.length + ' fonts listed';
+      } catch (e) { localBtn.textContent = 'Not allowed: ' + e.message; }
+    });
+    setters.push(() => {
+      const v = draft[c.key];
+      const known = [...sel.options].some((o) => o.value === v);
+      if (known) { sel.value = v; } else { sel.value = '__custom'; custom.value = v.replace(/^"([^"]+)".*$/, '$1'); }
+      syncCustom();
+    });
+    return el('div', { className: 'row wide' }, label, el('div', {}, sel, custom, localBtn));
+  }
+
+  if (c.type === 'shadow') {
+    let p = parseShadow(draft[c.key]);
+    const push = () => change(c.key, shadowString(p));
+    const on = el('input', { type: 'checkbox', id: 'sh-on' });
+    const range = (k, lbl, opts, tip) => {
+      const f = sliderField(Object.assign({ id: 'sh-' + k }, opts), (n) => { p[k] = n; push(); });
+      return { row: el('div', { className: 'row' }, el('label', { htmlFor: 'sh-' + k, textContent: lbl, title: tip }, el('span', { className: 'help', textContent: '?', title: tip })), f.slider, f.box),
+        sync: () => { f.sync(p[k]); f.disable(!p.on); } };
+    };
+    const parts = [
+      range('blur', 'Softness', { min: 0, max: 200, step: 1, suffix: 'px' }, 'How far the shadow spreads. Bigger is a softer glow.'),
+      range('alpha', 'Strength', { min: 0, max: 1, step: 0.01, pct: true }, 'How dark the shadow is.'),
+      range('y', 'Offset down', { min: -100, max: 100, step: 1, suffix: 'px' }, 'Moves the shadow down (negative moves it up).'),
+      range('x', 'Offset right', { min: -100, max: 100, step: 1, suffix: 'px' }, 'Moves the shadow right (negative moves it left).'),
+    ];
+    const color = el('input', { type: 'color', id: 'sh-color' });
+    on.addEventListener('change', () => { p.on = on.checked; parts.forEach((x) => x.sync()); color.disabled = !p.on; push(); });
+    color.addEventListener('input', () => { p.color = color.value; push(); });
+    setters.push(() => {
+      p = parseShadow(draft[c.key]);
+      on.checked = p.on; color.value = p.color; color.disabled = !p.on;
+      parts.forEach((x) => x.sync());
+    });
+    const wrap = el('div', { className: 'rows', style: 'padding:0' },
+      el('div', { className: 'row wide' }, el('label', { htmlFor: 'sh-on', textContent: 'Shadow', title: 'A shadow behind the text keeps it readable over bright video.' }, el('span', { className: 'help', textContent: '?', title: 'A shadow behind the text keeps it readable over bright video.' })), el('div', { className: 'inline' }, on, el('span', { textContent: 'On' }))),
+      ...parts.map((x) => x.row),
+      el('div', { className: 'row wide' }, el('label', { htmlFor: 'sh-color', textContent: 'Color' }), el('div', { className: 'inline' }, color)));
+    return wrap;
+  }
+}
+
+/* A slider plus a number box. The slider covers the usual range; the box takes any value you type,
+   and the slider stretches to include it. Percent fields show 0–1 values as 0–100. */
+function sliderField(c, onValue) {
+  const mult = c.pct ? 100 : 1;
+  const suffix = c.suffix ?? (c.pct ? '%' : c.unit || '');
+  const decimals = (x) => (String(x).split('.')[1] || '').length;
+  const places = Math.max(0, decimals(c.step) - (c.pct ? 2 : 0));
+  const round = (x) => +x.toFixed(places + 3);
+  const slider = el('input', { type: 'range', id: c.id, min: c.min, max: c.max, step: c.step });
+  const num = el('input', { type: 'number', step: 'any', ariaLabel: c.label || c.id });
+  const box = el('div', { className: 'num' }, num, el('span', { textContent: suffix }));
+  const stretch = (n) => {
+    if (n < Number(slider.min)) slider.min = n;
+    if (n > Number(slider.max)) slider.max = n;
+  };
+  const show = (n) => { if (document.activeElement !== num) num.value = round(n * mult); };
+  slider.addEventListener('input', () => { const n = Number(slider.value); show(n); onValue(n); });
+  num.addEventListener('input', () => {
+    if (num.value === '' || !Number.isFinite(num.valueAsNumber)) return;
+    const n = round(num.valueAsNumber / mult);
+    stretch(n); slider.value = n; onValue(n);
+  });
+  num.addEventListener('blur', () => show(Number(slider.value)));
+  num.addEventListener('keydown', (e) => { if (e.key === 'Enter') num.blur(); });
+  return {
+    slider, box,
+    sync(n) { stretch(n); slider.value = n; show(n); },
+    disable(off) { slider.disabled = off; num.disabled = off; },
+  };
+}
+
+function cssFamily(name) {
+  const n = name.trim().replace(/["']/g, '');
+  return `"${n}", "Helvetica Neue", Helvetica, Arial, sans-serif`;
+}
+
+/* ---------------------------------------------------------------- state */
+
+const pick = (o) => Object.fromEntries(KEYS.map((k) => [k, o[k]]));
+const full = (look) => pick(Object.assign({}, DEFAULTS, look));
+// Only store what differs from config.js, so later edits to config.js still apply to untouched values.
+const diff = (o) => Object.fromEntries(KEYS.filter((k) => o[k] !== DEFAULTS[k]).map((k) => [k, o[k]]));
+const same = (a, b) => KEYS.every((k) => a[k] === b[k]);
+
+function refresh(syncControls) {
+  if (syncControls) setters.forEach((s) => s());
+  $('#undo').disabled = !history.past.length;
+  $('#redo').disabled = !history.future.length;
+  sendPreview();
+  if (live) { if (!same(draft, saved)) scheduleLive(); else setState('Live: screens up to date', 'saved'); return; }
+  const dirty = !same(draft, saved);
+  $('#apply').disabled = !dirty;
+  setState(dirty ? 'Not applied yet' : 'Screens up to date', dirty ? 'dirty' : 'saved');
+}
+
+/* Live mode: send the draft to the server shortly after each change (one request in flight at a time). */
+let live = localStorage.getItem('lyricsLive') !== '0';
+let liveTimer = null, liveBusy = false, livePending = false;
+function scheduleLive() {
+  setState('Live: updating…', 'dirty');
+  clearTimeout(liveTimer);
+  liveTimer = setTimeout(pushLive, 60);
+}
+async function pushLive() {
+  if (liveBusy) { livePending = true; return; }
+  liveBusy = true;
+  const sent = Object.assign({}, draft);
+  try { await save(presets, sent); setState('Live: screens up to date', 'saved'); }
+  catch (e) { setState('Live update failed: ' + e.message, 'error'); }
+  liveBusy = false;
+  // only send again if the editor changed while this request was out (never loop on a value the server refused)
+  if (livePending && live && !same(draft, sent)) { livePending = false; pushLive(); }
+  livePending = false;
+}
+function setLive(on) {
+  live = on;
+  localStorage.setItem('lyricsLive', on ? '1' : '0');
+  $('#live').checked = on;
+  $('#liveBox').classList.toggle('on', on);
+  $('#apply').classList.toggle('hidden', on);
+  $('#revert').classList.toggle('hidden', on);
+  refresh();
+}
+
+function setState(text, cls) { const s = $('#state'); s.textContent = text; s.className = cls || ''; }
+
+const frame = $('#preview');
+function sendPreview() {
+  try { frame.contentWindow.postMessage({ type: 'look', look: draft }, location.origin); } catch {}
+}
+frame.addEventListener('load', sendPreview);
+
+async function api(method, body) {
+  const r = await fetch('/api/settings', { method, headers: { 'content-type': 'application/json' }, body: body && JSON.stringify(body) });
+  if (!r.ok) throw new Error((await r.text()) || r.status);
+  return r.json();
+}
+
+async function load() {
+  try {
+    const s = await api('GET');
+    saved = full(s.look); presets = s.presets || {};
+    draft = Object.assign({}, saved);
+    fillPresets();
+    refresh(true);
+  } catch (e) {
+    saved = full({}); draft = Object.assign({}, saved);
+    refresh(true);
+    setState('Can’t reach the server (start serve.mjs)', 'error');
+  }
+}
+
+async function save(nextPresets = presets, nextLook = saved) {
+  const s = await api('PUT', { look: diff(nextLook), presets: Object.fromEntries(Object.entries(nextPresets).map(([n, l]) => [n, diff(full(l))])) });
+  saved = full(s.look); presets = s.presets;
+  fillPresets();
+}
+
+function fillPresets() {
+  const sel = $('#presetSel'), keep = sel.value;
+  sel.textContent = '';
+  sel.append(el('option', { value: '', textContent: Object.keys(presets).length ? 'Choose…' : 'No presets yet' }),
+    ...Object.keys(presets).sort().map((n) => el('option', { value: n, textContent: n })));
+  if (keep in presets) sel.value = keep;
+}
+
+/* ---------------------------------------------------------------- buttons */
+
+$('#apply').addEventListener('click', async () => {
+  $('#apply').disabled = true;
+  setState('Applying…');
+  try { await save(presets, draft); refresh(); setState('Applied to output', 'saved'); }
+  catch (e) { setState('Save failed: ' + e.message, 'error'); $('#apply').disabled = false; }
+});
+$('#revert').addEventListener('click', () => setMany(saved, 'Reverted'));
+$('#defaults').addEventListener('click', () => {
+  if (same(draft, full({}))) return setState('Already at defaults');
+  if (!confirm('Reset ALL settings to their defaults?' + (live ? '\n\nLive is on, so the screens change right away.' : ''))) return;
+  setMany(full({}), 'Reset everything');
+});
+$('#undo').addEventListener('click', undo);
+$('#redo').addEventListener('click', redo);
+$('#live').addEventListener('change', (e) => setLive(e.target.checked));
+document.addEventListener('keydown', (e) => {
+  if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
+  if (e.target.matches && e.target.matches('input[type=text], textarea')) return;   // let text fields keep their own undo
+  const k = e.key.toLowerCase();
+  if (k === 'z' && !e.shiftKey) { e.preventDefault(); undo(); }
+  else if ((k === 'z' && e.shiftKey) || k === 'y') { e.preventDefault(); redo(); }
+});
+
+$('#loadPreset').addEventListener('click', () => {
+  const n = $('#presetSel').value;
+  if (!n) return;
+  setMany(full(presets[n]), `Loaded “${n}”`);
+});
+$('#savePreset').addEventListener('click', async () => {
+  const n = (prompt('Preset name:', $('#presetSel').value || '') || '').trim().slice(0, 60);
+  if (!n) return;
+  if (presets[n] && !confirm(`Replace the preset “${n}”?`)) return;
+  try { await save(Object.assign({}, presets, { [n]: Object.assign({}, draft) })); $('#presetSel').value = n; refresh(); setState(`Saved preset “${n}”`, 'saved'); }
+  catch (e) { setState('Save failed: ' + e.message, 'error'); }
+});
+$('#deletePreset').addEventListener('click', async () => {
+  const n = $('#presetSel').value;
+  if (!n || !confirm(`Delete the preset “${n}”?`)) return;
+  const next = Object.assign({}, presets); delete next[n];
+  try { await save(next); refresh(); setState(`Deleted “${n}”`); }
+  catch (e) { setState('Delete failed: ' + e.message, 'error'); }
+});
+
+/* ---------------------------------------------------------------- preview */
+
+function previewKey(key) {
+  try { frame.contentWindow.dispatchEvent(new KeyboardEvent('keydown', { key })); } catch {}
+}
+$('#prev').addEventListener('click', () => previewKey('ArrowLeft'));
+$('#next').addEventListener('click', () => previewKey('ArrowRight'));
+$('#pause').addEventListener('click', () => previewKey(' '));
+$('#behind').addEventListener('change', (e) => { $('#frameBox').className = e.target.value === 'checker' ? '' : 'bg-' + e.target.value; });
+
+// Render the preview at a true 1920x1080 and scale it down, so sizes, blur and shadows match the output.
+new ResizeObserver(([entry]) => {
+  frame.style.transform = `scale(${entry.contentRect.width / 1920})`;
+}).observe($('#frameBox'));
+
+window.addEventListener('beforeunload', (e) => { if (!same(draft, saved)) e.preventDefault(); });
+
+buildControls();
+load().then(() => setLive(live));
+</script>
+</body>
+</html>

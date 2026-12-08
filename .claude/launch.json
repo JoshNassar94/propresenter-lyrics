@@ -1,0 +1,7 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    { "name": "lyrics", "runtimeExecutable": "node", "runtimeArgs": ["serve.mjs", "--port", "8080"], "port": 8080 },
+    { "name": "fake-propresenter", "runtimeExecutable": "node", "runtimeArgs": ["tools/fake-propresenter.mjs", "--port", "1025"], "port": 1025 }
+  ]
+}

@@ -1,0 +1,631 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Worship Lyrics</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg, transparent); }
+  body { cursor: none; -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
+
+  #stage {
+    position: fixed; inset: 0; overflow: hidden;
+    transition: opacity 600ms ease;
+    -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 var(--mask-top, 25%), #000 92%, transparent 100%);
+            mask-image: linear-gradient(to bottom, transparent 0%, #000 var(--mask-top, 25%), #000 92%, transparent 100%);
+  }
+  #stage.cleared { opacity: 0; }
+
+  #column {
+    position: absolute; left: 0; right: 0; top: 0;
+    padding: 0 var(--pad-x);
+    box-sizing: border-box;
+    will-change: transform;
+    transition: opacity 260ms ease;
+  }
+  #column.swapping { opacity: 0; }
+  #column.animate { transition: transform var(--scroll-ms) var(--easing), opacity 260ms ease; }
+
+  .line {
+    max-width: var(--max-w);
+    margin: 0 0 var(--gap) 0;
+    font-family: var(--font); font-weight: var(--weight); font-size: var(--size);
+    line-height: var(--lh); letter-spacing: var(--ls); text-transform: var(--tt);
+    text-align: var(--align);
+    color: var(--inactive);
+    text-shadow: var(--shadow);
+    white-space: pre-line;
+    transform-origin: var(--origin) center;
+    transition: opacity var(--scroll-ms) var(--easing), filter var(--scroll-ms) var(--easing),
+                transform var(--scroll-ms) var(--easing), color var(--scroll-ms) var(--easing);
+  }
+  .line.above { color: var(--above); }
+  .line.below { color: var(--below); }
+  .line.active { color: var(--active); }
+  /* lite mode: for embedded renderers (ProPresenter's Web element) that draw few frames.
+     Only the column's transform and each line's opacity change, nothing that forces text to re-rasterize. */
+  body.lite #stage { -webkit-mask-image: none; mask-image: none; }
+  body.lite .line { transition: opacity var(--scroll-ms) var(--easing), color var(--scroll-ms) var(--easing); filter: none !important; transform: none !important; }
+  body.align-center .line { margin-left: auto; margin-right: auto; }
+  body.align-right .line { margin-left: auto; }
+
+  #status {
+    position: fixed; left: 12px; bottom: 12px; z-index: 5; display: none;
+    font: 12px/1.3 ui-monospace, Menlo, monospace; color: #fff;
+    background: rgba(0,0,0,.65); padding: 6px 9px; border-radius: 6px; max-width: 60vw;
+  }
+  #status.show { display: block; }
+  #status::before { content: '\25CF  '; color: var(--dot, #999); }
+  #hint {
+    position: fixed; right: 12px; bottom: 12px; z-index: 5;
+    font: 12px/1.5 ui-monospace, Menlo, monospace; color: #fff;
+    background: rgba(0,0,0,.65); padding: 8px 10px; border-radius: 6px;
+    transition: opacity 800ms ease; white-space: pre;
+  }
+  #hint.hide { opacity: 0; }
+</style>
+<script src="config.js"></script>
+<script src="settings.js"></script><!-- look saved from settings.html (served by serve.mjs) -->
+<script src="mock-data.js"></script>
+</head>
+<body>
+<div id="stage" class="cleared"><div id="column"></div></div>
+<div id="status"></div>
+
+<script>
+'use strict';
+
+/* ---------------------------------------------------------------- config */
+
+// Precedence: config.js < look saved from settings.html < URL parameters.
+const URL_KEYS = new Set();
+const C = (() => {
+  const base = Object.assign({}, window.LYRICS_CONFIG || {}, window.LYRICS_SAVED || {});
+  const q = new URLSearchParams(location.search);
+  for (const [k, raw] of q) {
+    URL_KEYS.add(k);
+    if (k === 'debug') { base.showStatus = raw !== '0'; continue; }
+    const cur = base[k];
+    let v = raw;
+    if (typeof cur === 'number') v = Number(raw);
+    else if (typeof cur === 'boolean' || raw === 'true' || raw === 'false')
+      v = !(raw === '0' || raw === 'false' || raw === 'no');
+    base[k] = v;
+  }
+  return base;
+})();
+
+// Inside settings.html (a dark page) the preview must share its color scheme, or the browser paints
+// an opaque white backdrop behind the iframe and transparency can't be seen.
+if (new URLSearchParams(location.search).has('preview')) document.documentElement.style.colorScheme = 'dark';
+
+const $ = (s) => document.querySelector(s);
+const stage = $('#stage'), column = $('#column'), statusEl = $('#status');
+
+// Render mode: 'full' (blur/mask/scale), 'lite', or 'auto' = lite inside embedded WebKit views
+// (ProPresenter's Web element reports a bare "AppleWebKit/605.1.15 (KHTML, like Gecko)" user agent).
+const LITE = C.effects === 'lite' ||
+  (C.effects !== 'full' && /AppleWebKit/.test(navigator.userAgent) && !/(Version|Chrome|Firefox|Edg)\//.test(navigator.userAgent));
+const LITE_OFF = { blurPx: 0, belowBlurPx: 0, aboveScale: 1, belowScale: 1 };
+if (LITE) Object.assign(C, LITE_OFF);
+
+function applyStyle() {
+  const r = document.documentElement.style;
+  const set = (k, v) => r.setProperty(k, String(v));
+  set('--bg', C.background);
+  set('--font', C.fontFamily); set('--weight', C.fontWeight); set('--size', C.fontSize);
+  set('--lh', C.lineHeight); set('--ls', C.letterSpacing); set('--tt', C.textTransform);
+  set('--align', C.textAlign); set('--origin', C.textAlign === 'center' ? 'center' : C.textAlign === 'right' ? 'right' : 'left');
+  set('--max-w', C.maxWidth); set('--pad-x', C.paddingX); set('--gap', C.slideGap);
+  set('--active', C.activeColor); set('--inactive', C.inactiveColor || '#ffffff');
+  set('--above', C.aboveColor || C.inactiveColor || '#ffffff'); set('--below', C.belowColor || C.inactiveColor || '#ffffff'); set('--shadow', C.textShadow);
+  set('--scroll-ms', C.scrollMs + 'ms'); set('--easing', C.easing);
+  set('--mask-top', '8%');
+  document.body.classList.remove('align-left', 'align-center', 'align-right');
+  document.body.classList.add('align-' + C.textAlign);
+  document.body.classList.toggle('lite', LITE);
+}
+applyStyle();
+
+/** Apply a new look (from the settings page) without reloading or losing the current slide. */
+function applyLook(look) {
+  const base = window.LYRICS_CONFIG || {};
+  for (const k of Object.keys(look || {})) {
+    if (URL_KEYS.has(k) || !(k in base)) continue;   // URL parameters still win; ignore unknown keys
+    C[k] = look[k];
+  }
+  if (LITE) Object.assign(C, LITE_OFF);
+  applyStyle();
+  // let the browser restyle, then re-centre the active line (font size/spacing change its position)
+  requestAnimationFrame(() => layout(true));
+  if (document.fonts) document.fonts.ready.then(() => layout(true));
+}
+
+function clamp01(x) { return Math.max(0, Math.min(1, Number(x) || 0)); }
+
+let statusTimer = null;
+function setStatus(text, color) {
+  statusEl.textContent = text;
+  statusEl.style.setProperty('--dot', color || '#999');
+  console.log('[lyrics]', text);
+  if (C.showStatus) statusEl.classList.add('show');
+}
+
+/* ---------------------------------------------------------------- view */
+
+const view = {
+  uuid: null,
+  slides: [],        // flat list of every ProPresenter slide (same order as slide_index)
+  lines: [],         // visible lines: { el, flat }
+  flatToLine: [],    // flat slide index -> nearest visible line info
+  flatIndex: null,   // ProPresenter's current slide index (flat)
+  lineIndex: 0,      // which visible line the column is centred on
+  dimAll: true,      // true when the current slide is hidden (blank/title)
+};
+
+const hideGroupRe = C.hideGroupPattern ? new RegExp(C.hideGroupPattern, 'i') : null;
+const hideLabelRe = C.hideLabelPattern ? new RegExp(C.hideLabelPattern, 'i') : null;
+
+function cleanText(t) {
+  return String(t || '')
+    .replace(/\r\n?/g, '\n').replace(/[\u2028\u2029\v]/g, '\n')
+    .split('\n').map((l) => l.trim()).filter(Boolean).join('\n');
+}
+
+function isHidden(slide, flat) {
+  if (C.skipFirstSlide && flat === 0) return true;
+  if (C.hideDisabledSlides && slide.enabled === false) return true;
+  if (C.hideEmptySlides && !slide.text) return true;
+  if (hideGroupRe && hideGroupRe.test((slide.group || '').trim())) return true;
+  if (hideLabelRe && hideLabelRe.test((slide.label || '').trim())) return true;
+  return false;
+}
+
+/** Build the column for a presentation (ProPresenter /v1/presentation/{uuid} shape). */
+function renderPresentation(pres, flatIndex) {
+  const slides = [];
+  for (const g of pres.groups || []) {
+    for (const s of g.slides || []) {
+      slides.push({ text: cleanText(s.text), enabled: s.enabled, label: s.label || '', group: g.name || '' });
+    }
+  }
+
+  const sameContent = view.uuid === pres.id?.uuid &&
+    JSON.stringify(slides) === JSON.stringify(view.slides);
+  if (sameContent) { if (flatIndex != null) goTo(flatIndex); return; }
+
+  const isNewSong = view.uuid !== pres.id?.uuid;
+  view.uuid = pres.id?.uuid || null;
+  view.slides = slides;
+  view.flatIndex = flatIndex ?? (isNewSong ? 0 : view.flatIndex);
+
+  const build = () => {
+    column.textContent = '';
+    view.lines = [];
+    slides.forEach((s, i) => {
+      if (isHidden(s, i)) return;
+      const el = document.createElement('div');
+      el.className = 'line';
+      el.textContent = s.text;            // textContent: never inject HTML from slides
+      column.appendChild(el);
+      view.lines.push({ el, flat: i });
+    });
+    // map every flat index to a visible line (hidden slides point at the nearest previous visible line)
+    view.flatToLine = slides.map((_, i) => {
+      let best = -1;
+      for (let k = 0; k < view.lines.length; k++) { if (view.lines[k].flat <= i) best = k; else break; }
+      const exact = best >= 0 && view.lines[best].flat === i;
+      return { line: best < 0 ? 0 : best, exact };
+    });
+    view.swapping = false;
+    goTo(view.flatIndex ?? 0, { instant: true });
+  };
+
+  if (isNewSong && column.childElementCount) {
+    // crossfade: fade old song out, swap, fade new song in
+    view.swapping = true;
+    column.classList.add('swapping');
+    setTimeout(() => { build(); requestAnimationFrame(() => column.classList.remove('swapping')); }, 270);
+  } else {
+    build();
+  }
+}
+
+function clearPresentation() {
+  view.uuid = null; view.slides = []; view.lines = []; view.flatToLine = [];
+  stage.classList.add('cleared');
+  setTimeout(() => { if (!view.uuid) column.textContent = ''; }, 650);
+}
+
+/** Move to ProPresenter's flat slide index. Works for any jump: forward, backward, repeats. */
+function goTo(flatIndex, opts = {}) {
+  view.flatIndex = flatIndex;
+  if (view.swapping) return;           // applied once the new song is built
+  if (!view.lines.length) { if (C.onClear === 'fade') stage.classList.add('cleared'); return; }
+  const m = view.flatToLine[flatIndex];
+  let lineIndex, hidden;
+  if (!m) { lineIndex = view.lineIndex; hidden = true; }      // index out of range (presentation edited?)
+  else { lineIndex = m.line; hidden = !m.exact; }
+  if (hidden && C.onHiddenSlide === 'hold') hidden = false;
+  stage.classList.remove('cleared');
+  const prev = view.lineIndex;
+  view.lineIndex = lineIndex;
+  view.dimAll = hidden;
+  layout(opts.instant, Math.abs(lineIndex - prev));
+}
+
+/** Position the column so the active line sits on the anchor, and style each line by distance. */
+function layout(instant, distance = 1) {
+  const lines = view.lines;
+  if (!lines.length) return;
+  const active = lines[view.lineIndex] || lines[0];
+
+  // per-line look
+  // Previous (above) and upcoming (below) slides use the same rules, each with its own settings:
+  // show `count` of them; the nearest has `opacity`, each further one is `fade` dimmer, never below `min`.
+  const side = (count, opacity, fade, min, blurPx, scale, a) => ({
+    o: a <= Number(count) ? Math.max(Number(min) || 0, opacity * Math.pow(1 - clamp01(fade), a - 1)) : 0,
+    blur: blurPx * Math.min(a, 3),
+    scale: Number(scale),
+  });
+  lines.forEach((ln, i) => {
+    const d = i - view.lineIndex;
+    const a = Math.abs(d);
+    let o, blur, scale;
+    if (d === 0) {
+      o = view.dimAll ? C.belowOpacity : 1; blur = 0; scale = view.dimAll ? Number(C.belowScale) : 1;
+    } else {
+      ({ o, blur, scale } = d < 0
+        ? side(C.aboveCount, C.aboveOpacity, C.aboveFade, C.aboveMinOpacity, C.blurPx, C.aboveScale, a)
+        : side(C.belowCount, C.belowOpacity, C.belowFade, C.belowMinOpacity, C.belowBlurPx, C.belowScale, a));
+    }
+    ln.el.classList.toggle('active', d === 0 && !view.dimAll);
+    ln.el.classList.toggle('above', d < 0);
+    ln.el.classList.toggle('below', d > 0 || (d === 0 && view.dimAll));
+    ln.el.style.opacity = o.toFixed(3);
+    ln.el.style.filter = blur > 0.05 ? `blur(${blur.toFixed(2)}px)` : 'none';
+    ln.el.style.transform = scale === 1 ? 'none' : `scale(${scale})`;
+  });
+
+  // column position (offsetTop/Height ignore the scale transform, so measurements are stable)
+  const target = stage.clientHeight * Number(C.anchor) - (active.el.offsetTop + active.el.offsetHeight / 2);
+  const ms = Math.min(C.scrollMs + 20 * Math.max(0, distance - 1), C.scrollMs + 80); // long jumps a touch slower
+  column.style.setProperty('--scroll-ms', ms + 'ms');
+  if (instant) {
+    column.classList.remove('animate');
+    column.style.transform = `translate3d(0, ${target}px, 0)`;
+    void column.offsetHeight; // commit without animating
+    column.classList.add('animate');
+  } else {
+    column.classList.add('animate');
+    column.style.transform = `translate3d(0, ${target}px, 0)`;
+  }
+}
+
+new ResizeObserver(() => layout(true)).observe(stage);
+if (document.fonts) document.fonts.ready.then(() => layout(true));
+
+/* ---------------------------------------------------------------- data sources */
+
+/** Called by either source. */
+const sink = {
+  presentation(pres) {               // full presentation object, or null
+    if (!pres || !pres.groups) { pendingIndex = null; clearPresentation(); return; }
+    renderPresentation(pres, pendingUuid === pres.id?.uuid ? pendingIndex : null);
+  },
+  index(flat, uuid) {                // flat slide index + presentation uuid, or null when cleared
+    if (flat == null) {
+      if (C.onClear === 'fade') stage.classList.add('cleared');
+      return;
+    }
+    pendingIndex = flat; pendingUuid = uuid || view.uuid;
+    if (uuid && uuid !== view.uuid) { source.loadPresentation && source.loadPresentation(uuid); return; }
+    goTo(flat);
+  },
+};
+let pendingIndex = null, pendingUuid = null;
+let source;
+
+/* ----- ProPresenter 7 network API ----- */
+
+class ProPresenter {
+  constructor() {
+    this.base = null;
+    this.loadingUuid = null;
+    this.streamFailures = 0;
+    this.mode = C.useStream ? 'stream' : 'poll';
+  }
+
+  directBase() { return `http://${C.host}:${C.port}`; }
+  proxyBase() { return `${location.origin}/pp/${C.host}:${C.port}`; }
+
+  async ping(base) {
+    const ctl = new AbortController();
+    const t = setTimeout(() => ctl.abort(), 2500);
+    try {
+      const r = await fetch(base + '/version', { signal: ctl.signal, cache: 'no-store' });
+      if (!r.ok) return null;
+      return await r.json();
+    } catch { return null; } finally { clearTimeout(t); }
+  }
+
+  async resolveBase() {
+    const tries = [];
+    if (C.connection !== 'proxy') tries.push(['direct', this.directBase()]);
+    if (C.connection !== 'direct' && location.protocol.startsWith('http')) tries.push(['proxy', this.proxyBase()]);
+    for (const [kind, base] of tries) {
+      const v = await this.ping(base);
+      if (v) {
+        const ver = [v.host_description, v.api_version].filter(Boolean).join(' / ');
+        setStatus(`Connected (${kind}) ${ver}`, '#3c6');
+        return base;
+      }
+    }
+    return null;
+  }
+
+  async start() {
+    for (;;) {
+      setStatus(`Looking for ProPresenter at ${C.host}:${C.port}…`, '#fa0');
+      this.base = await this.resolveBase();
+      if (!this.base) { await sleep(3000); continue; }
+      try {
+        await this.syncOnce();
+        if (this.mode === 'stream') await this.stream();
+        else await this.poll();
+      } catch (e) {
+        console.warn('[lyrics] connection error', e);
+      }
+      setStatus('Connection lost, reconnecting…', '#f44');
+      await sleep(1500);
+    }
+  }
+
+  async get(path) {
+    const r = await fetch(this.base + path, { cache: 'no-store' });
+    if (r.status === 204) return null;
+    if (!r.ok) throw new Error(`${path} -> HTTP ${r.status}`);
+    return r.json();
+  }
+
+  /** Fetch the current state once (used on connect and by polling). */
+  async syncOnce() {
+    const [active, idx] = await Promise.all([
+      this.get('/v1/presentation/active').catch(() => null),
+      this.get('/v1/presentation/slide_index').catch(() => null),
+    ]);
+    this.onIndex(idx);
+    this.onActive(active);
+  }
+
+  async loadPresentation(uuid) {
+    if (this.loadingUuid === uuid) return;
+    this.loadingUuid = uuid;
+    try {
+      const data = await this.get('/v1/presentation/' + encodeURIComponent(uuid));
+      // returns the presentation object directly; some builds wrap it in { presentation }
+      sink.presentation(data && data.presentation ? data.presentation : data);
+    } catch (e) {
+      console.warn('[lyrics] could not load presentation', uuid, e);
+    } finally { this.loadingUuid = null; }
+  }
+
+  onIndex(data) {
+    if (!data) return;
+    const pi = data.presentation_index;
+    this.lastFlat = pi ? Number(pi.index) : null;
+    this.lastUuid = pi && pi.presentation_id ? pi.presentation_id.uuid : null;
+    if (!pi) { sink.index(null); return; }
+    sink.index(Number(pi.index), pi.presentation_id && pi.presentation_id.uuid);
+  }
+
+  onActive(data) {
+    if (!data) return;
+    sink.presentation(data.presentation || null);
+  }
+
+  onUpdate(msg) {
+    if (!msg || typeof msg !== 'object') return;
+    const url = String(msg.url || '');
+    if (url.includes('presentation/slide_index')) this.onIndex(msg.data);
+    else if (url.includes('presentation/active')) this.onActive(msg.data);
+  }
+
+  /** POST /v1/status/updates: one long-lived chunked response with JSON updates. */
+  async stream() {
+    const started = Date.now();
+    let got = 0;
+    const ctl = new AbortController();
+    // Safety net: ProPresenter's update stream can drop or delay changes (seen on ProPresenter 22.1),
+    // so poll slide_index alongside it (about 2 ms per request on a LAN). Whichever arrives first wins.
+    // A failed poll also detects a dead connection (sleep, network blip, ProPresenter quit).
+    let fails = 0, tick = 0, busy = false;
+    const watchdog = setInterval(async () => {
+      if (busy) return;
+      busy = true;
+      try {
+        const idx = await this.get('/v1/presentation/slide_index');
+        fails = 0;
+        const pi = idx && idx.presentation_index;
+        const flat = pi ? Number(pi.index) : null;
+        const uuid = pi && pi.presentation_id && pi.presentation_id.uuid;
+        if (flat !== this.lastFlat || uuid !== this.lastUuid) this.onIndex(idx);
+        if (++tick % Math.max(1, Math.round(3000 / C.pollMs)) === 0)   // pick up slide edits
+          this.onActive(await this.get('/v1/presentation/active'));
+      } catch { if (++fails >= 3) ctl.abort(); }
+      finally { busy = false; }
+    }, C.pollMs);
+    try {
+      const res = await fetch(this.base + '/v1/status/updates', {
+        signal: ctl.signal,
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(['presentation/active', 'presentation/slide_index']),
+        cache: 'no-store',
+      });
+      if (!res.ok || !res.body) throw new Error('status/updates -> HTTP ' + res.status);
+      setStatus(statusEl.textContent.replace(/ · .*$/, '') + ' · live stream', '#3c6');
+      const reader = res.body.getReader();
+      const dec = new TextDecoder();
+      const parser = new JSONStream((m) => { got++; this.onUpdate(m); });
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        parser.push(dec.decode(value, { stream: true }));
+      }
+    } catch (e) {
+      console.warn('[lyrics] stream error', e);
+    } finally { clearInterval(watchdog); }
+    // stream ended. If it never worked, fall back to polling (older ProPresenter, CORS preflight, ...)
+    if (got === 0 && Date.now() - started < 5000) {
+      if (++this.streamFailures >= 2) {
+        console.warn('[lyrics] streaming unavailable, switching to polling');
+        this.mode = 'poll';
+      }
+    } else this.streamFailures = 0;
+  }
+
+  async poll() {
+    setStatus(statusEl.textContent.replace(/ · .*$/, '') + ` · polling ${C.pollMs}ms`, '#3c6');
+    let lastIdx = '', tick = 0;
+    for (;;) {
+      const idx = await this.get('/v1/presentation/slide_index');   // throws on disconnect -> reconnect
+      const key = JSON.stringify(idx);
+      if (key !== lastIdx) { lastIdx = key; this.onIndex(idx); }
+      if (++tick % Math.max(1, Math.round(3000 / C.pollMs)) === 0) {
+        this.onActive(await this.get('/v1/presentation/active').catch(() => null)); // pick up edits
+      }
+      await sleep(C.pollMs);
+    }
+  }
+}
+
+/** Incremental parser for a stream of concatenated JSON values (CRLF-separated or not). */
+class JSONStream {
+  constructor(cb) { this.cb = cb; this.buf = ''; }
+  push(text) {
+    this.buf += text;
+    let depth = 0, inStr = false, esc = false, start = -1;
+    let consumed = 0;
+    for (let i = 0; i < this.buf.length; i++) {
+      const ch = this.buf[i];
+      if (inStr) {
+        if (esc) esc = false;
+        else if (ch === '\\') esc = true;
+        else if (ch === '"') inStr = false;
+        continue;
+      }
+      if (ch === '"') { inStr = true; continue; }
+      if (ch === '{' || ch === '[') { if (depth === 0) start = i; depth++; }
+      else if (ch === '}' || ch === ']') {
+        depth--;
+        if (depth === 0 && start >= 0) {
+          const chunk = this.buf.slice(start, i + 1);
+          consumed = i + 1; start = -1;
+          try { this.cb(JSON.parse(chunk)); } catch (e) { console.warn('[lyrics] bad chunk', chunk); }
+        }
+      }
+    }
+    this.buf = this.buf.slice(consumed);
+  }
+}
+
+/* ----- Mock source ----- */
+
+class MockSource {
+  constructor() {
+    this.songs = globalThis.LYRICS_MOCK_SONGS || [];
+    this.song = 0; this.step = -1; this.paused = false;
+  }
+  get cur() { return this.songs[this.song]; }
+  start() {
+    setStatus('Mock mode', '#69f');
+    if (!PREVIEW) this.showHint();
+    this.loadSong(0);
+    if (C.mockIntervalMs > 0) setInterval(() => { if (!this.paused) this.next(); }, C.mockIntervalMs);
+    addEventListener('keydown', (e) => this.key(e));
+  }
+  loadSong(n) {
+    this.song = (n + this.songs.length) % this.songs.length;
+    this.step = 0;
+    sink.presentation(this.cur.presentation);
+    sink.index(this.cur.script[0], this.cur.presentation.id.uuid);
+  }
+  emit() { sink.index(this.cur.script[this.step], this.cur.presentation.id.uuid); }
+  next() {
+    if (this.step >= this.cur.script.length - 1) return this.loadSong(this.song + 1);
+    this.step++; this.emit();
+  }
+  prev() { if (this.step > 0) { this.step--; this.emit(); } }
+  flatCount() { return this.cur.presentation.groups.reduce((n, g) => n + g.slides.length, 0); }
+  jumpFlat(i) { sink.index(Math.max(0, Math.min(this.flatCount() - 1, i)), this.cur.presentation.id.uuid); }
+  key(e) {
+    const flat = view.flatIndex ?? 0;
+    switch (e.key) {
+      case 'ArrowRight': case 'ArrowDown': this.jumpFlat(flat + 1); break;
+      case 'ArrowLeft': case 'ArrowUp': this.jumpFlat(flat - 1); break;
+      case ' ': this.paused = !this.paused; setStatus(this.paused ? 'Mock mode (paused)' : 'Mock mode', '#69f'); break;
+      case 'n': this.loadSong(this.song + 1); break;
+      case 'c': { // jump to the first chorus slide
+        let i = 0;
+        for (const g of this.cur.presentation.groups) { if (/chorus/i.test(g.name)) break; i += g.slides.length; }
+        this.jumpFlat(i); break;
+      }
+      case 'b': this.jumpFlat(this.flatCount() - 1); break;
+      case 'x': sink.index(null); break;
+      default:
+        if (/^[0-9]$/.test(e.key)) this.jumpFlat(Number(e.key));
+        else return;
+    }
+    this.paused = this.paused || e.key !== ' ';
+    if (e.key !== ' ') setStatus('Mock mode (manual – space to resume)', '#69f');
+  }
+  showHint() {
+    const h = document.createElement('div');
+    h.id = 'hint';
+    h.textContent = 'MOCK MODE\n← →  step   0-9  jump to slide\nc  chorus    b  blank   x  clear\nn  next song  space  pause/resume';
+    document.body.appendChild(h);
+    setTimeout(() => h.classList.add('hide'), 6000);
+  }
+}
+
+function sleep(ms) { return new Promise((r) => setTimeout(r, ms)); }
+
+/* Optional frame-timing report (?telemetry=1): helps diagnose embedded renderers such as ProPresenter's Web element. */
+if (C.telemetry || new URLSearchParams(location.search).has('telemetry')) {
+  let frames = [], last = performance.now();
+  const loop = (t) => { frames.push(t - last); last = t; requestAnimationFrame(loop); };
+  requestAnimationFrame(loop);
+  setInterval(() => {
+    const f = frames.splice(0).sort((a, b) => a - b);
+    if (!f.length) return;
+    const pct = (p) => f[Math.min(f.length - 1, Math.floor(f.length * p))].toFixed(1);
+    fetch('/telemetry', { method: 'POST', body: JSON.stringify({
+      ua: navigator.userAgent, fps: +(f.length / 3).toFixed(1), median: pct(0.5), p95: pct(0.95), max: pct(0.999),
+      size: [innerWidth, innerHeight], dpr: devicePixelRatio, lite: LITE, hidden: document.hidden, flat: view.flatIndex,
+    }) }).catch(() => {});
+  }, 3000);
+}
+
+/* Live look updates.
+   - Output pages listen to serve.mjs, which pushes the look every time it is saved on settings.html.
+   - The preview inside settings.html (?preview=1) gets unsaved drafts from its parent page instead. */
+const PREVIEW = new URLSearchParams(location.search).has('preview');
+if (PREVIEW) {
+  window.addEventListener('message', (e) => {
+    if (e.origin !== location.origin || !e.data || e.data.type !== 'look') return;
+    applyLook(e.data.look);
+  });
+} else if (window.EventSource && location.protocol.startsWith('http')) {
+  const events = new EventSource('/api/settings/events');
+  events.addEventListener('look', (e) => {
+    try { applyLook(Object.assign({}, window.LYRICS_CONFIG, JSON.parse(e.data))); } catch {}
+  });
+  events.onerror = () => {};  // EventSource reconnects on its own if the server restarts
+}
+
+source = C.mock ? new MockSource() : new ProPresenter();
+source.start();
+</script>
+</body>
+</html>

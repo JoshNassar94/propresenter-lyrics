@@ -1,0 +1,114 @@
+# Worship Lyrics: a scrolling lyrics view driven by ProPresenter 7
+
+This page shows the whole song in one column. The live slide is centered, bright and sharp. Lines above fade away, and lines below stay dimmed but readable. When the operator changes slides in ProPresenter, the column eases to the new slide. That works forward, backward, or back to a repeated chorus.
+
+## Files
+
+| File | What it is |
+|---|---|
+| `index.html` | The whole app (one page, no build step) |
+| `config.js` | Settings: ProPresenter host and port, font, size, colors, fade, motion, which slides to hide |
+| `settings.html` | The look editor, with a live preview (served by `serve.mjs`) |
+| `settings.json` | The look saved from `settings.html`. It's created on the first save and holds only the values that differ from `config.js` |
+| `mock-data.js` | Two sample songs (original test lyrics) for mock mode |
+| `serve.mjs` | Optional zero-dependency Node server. It serves the page and proxies ProPresenter's API, which avoids browser CORS blocks |
+| `tools/fake-propresenter.mjs` | A fake ProPresenter API for testing the real network path without ProPresenter |
+
+## Quick start
+
+1. In ProPresenter: **Settings → Network → Enable Network**. Note the port.
+2. Put that host and port in `config.js`, or pass them in the URL (`?host=192.168.1.20&port=50001`).
+3. Run the server (Node 18+):
+   ```bash
+   node serve.mjs
+   ```
+4. Open `http://localhost:8080/`. Add `?debug=1` to see a connection badge while you set it up.
+
+Mock mode needs no ProPresenter: open `http://localhost:8080/?mock=1`. It plays through two songs, including a title slide, a backward jump to the first chorus, a disabled slide and a blank. Keys: `←/→` step, `0–9` jump to a slide, `c` chorus, `b` blank, `x` clear, `n` next song, `space` pause or resume.
+
+## Changing the look (settings page)
+
+Open `http://localhost:8080/settings.html`. From another computer on the network, use this Mac's address in place of `localhost`. The page has controls for:
+
+- font, weight, size, line height, letter spacing, case and alignment
+- gap between slides, side margin, line width, and where the active line sits on screen
+- current slide color and background (transparent or solid)
+- drop shadow: softness, strength, offset and color
+- previous and upcoming slides, each with the same set of settings: how many show, color, brightness, extra fade per slide, minimum brightness, blur and size. **Copy from upcoming** / **Copy from previous** makes one side match the other in a click
+- scroll speed
+
+With **Live** on (the default), every change reaches the screens as you drag: the OBS browser source, the NDI feed into ProPresenter, and any other open lyrics page. They restyle in place, without reloading or losing their place in the song. Turn **Live** off to experiment in the preview only, then click **Apply to output** (or **Revert**).
+
+- **Undo/Redo:** use the buttons, ⌘Z and ⇧⌘Z (or Ctrl+Z and Ctrl+Y). Dragging a slider counts as one step.
+- **Defaults:** each section has its own **Defaults** button, and **All defaults** resets everything. Both ask first, and both can be undone.
+- **Presets:** **Save as…** stores the current values under a name, and **Load** brings them back.
+- **Help:** hover over any setting, or its **?**, for what it does.
+- **Any value:** sliders cover the usual range. To go further, type into the number box next to a slider; the slider stretches to match.
+
+Which setting wins: `config.js` < saved look < URL parameters. A value set in an output's URL always beats the settings page, for that output only.
+
+Fonts must be installed on the computer running OBS. In Chrome or Edge, **List fonts on this computer** adds every installed font to the menu. Anyone who can reach port 8080 can change the look, so keep the server on a trusted network.
+
+## OBS, vMix and NDI
+
+- **OBS:** add a Browser Source with URL `http://localhost:8080/`, sized to your canvas (for example 1920×1080). The default background is transparent, so the lyrics key over your video.
+- **vMix:** add a Web Browser input with the same URL.
+- **NDI / room screens:** use a solid background, for example `http://localhost:8080/?background=%23000000`. Then send that OBS scene out over NDI, or use vMix's NDI output.
+- Every `config.js` setting can be set in the URL. That lets each output use its own look, for example a stream overlay at `?fontSize=4.5vh&textShadow=none` and a room screen at `?background=%23000&textAlign=center`.
+
+## ProPresenter API used (checked against the official OpenAPI spec)
+
+The spec is at https://openapi.propresenter.com/ (the raw file is `swagger.json`).
+
+| Purpose | Endpoint | Response shape |
+|---|---|---|
+| Active presentation and all slide text | `GET /v1/presentation/active` | `{ presentation: { id:{uuid,name,index}, groups:[{ name, color, slides:[{ enabled, notes, text, label, color, size }] }], has_timeline, presentation_path, destination } }` |
+| Active slide index | `GET /v1/presentation/slide_index` | `{ presentation_index: { index, presentation_id:{uuid,name,index} } \| null }` |
+| A specific presentation | `GET /v1/presentation/{uuid}` | Same presentation object as above |
+| Change notifications | `POST /v1/status/updates` with body `["presentation/active","presentation/slide_index"]` | A long-lived chunked response. Each update is `{ "url": "...", "data": <same shape as that GET> }` followed by CRLF CRLF (needs ProPresenter 7.9.1 or newer) |
+| Reachability / version | `GET /version` | |
+
+How the page uses them:
+- It opens one `status/updates` stream for both topics and also does one GET of each on connect.
+- When the index's `presentation_id.uuid` changes, it loads that presentation and rebuilds the column with a short crossfade.
+- The slide index is flat across all groups' slides in order. Each index maps to a visible line, so any jump animates to the right place.
+- It also polls `slide_index` every `pollMs` (200 ms, about 2 ms per request) alongside the stream. Whichever sees a change first wins, and repeated failures trigger a reconnect.
+- Why both: on ProPresenter 22.1 (tested 2026-12-07) the `status/updates` and `?chunked=true` streams send the initial state but then drop or delay later slide changes. Polling makes slide following reliable. ProPresenter 22.1 also sends CORS headers, so `connection: 'auto'` connects directly and `serve.mjs` is only needed to serve the page.
+- If streaming isn't available (older ProPresenter, or it fails twice), the page polls `slide_index` every `pollMs` instead.
+- Each `GET` endpoint also takes `?chunked=true` and `?sse` for per-endpoint streaming. The page uses the aggregate `status/updates` endpoint, because browsers cap the number of open connections.
+
+## Hidden slides
+
+Hidden from the column:
+- Empty slides
+- Disabled slides
+- Slides whose group or label matches `^(title|blank)$`
+- The first slide, if `skipFirstSlide: true` (for songs whose title slide has no group or label)
+
+When the operator lands on a hidden slide, the column holds at the nearest earlier line and dims everything (`onHiddenSlide: 'dim'`, or `'hold'` to keep the last line lit). When ProPresenter is cleared, the column fades out (`onClear`).
+
+## Connection modes
+
+`connection: 'auto'` (the default) first tries ProPresenter directly from the browser. If the browser blocks that (no CORS headers), it falls back to `serve.mjs`'s `/pp/<host>:<port>/…` proxy. Opening `index.html` as a file works for mock mode. For live mode, serve it with `serve.mjs` so the proxy is available.
+
+## Testing without ProPresenter
+
+```bash
+node tools/fake-propresenter.mjs --port 1025 --step-ms 2000
+```
+```bash
+node serve.mjs
+```
+Then open `http://localhost:8080/?host=127.0.0.1&port=1025&debug=1`.
+
+## Showing it on ProPresenter's screens (NDI)
+
+ProPresenter's Web element was too choppy for this page. With the original effects it measured 3 to 9 fps, and with the lighter mode about 9 to 18. A real browser renders the page instead, and ProPresenter brings it in as live video:
+
+1. **NDI runtime and OBS plugin:** install them with
+   `brew tap distroav/tap && brew trust distroav/tap && brew install --cask distroav/tap/distroav`.
+2. **OBS:** the scene **Lyrics NDI** holds a 1920×1080 Browser source at `http://localhost:8080/`. The scene's **DistroAV NDI Output** filter sends it as NDI source `<MACHINE> (Lyrics)`, separately from OBS's program output.
+3. **ProPresenter:** **Settings → Inputs → Video Inputs** has **Input 3: Lyrics NDI** (alpha type: Straight). The **Lyrics View** prop holds a full-screen Video Input object set to that input. The **Lyrics View look** turns off the Slide layer and turns on Props for both audience screens.
+
+The NDI frame rate follows OBS's canvas, which is set in OBS under **Settings → Video → Common FPS Values**.
+OBS's browser is Chromium, so the page keeps its full blur and fade effects there. `effects: 'auto'` only switches to the lighter mode inside ProPresenter's own Web element.
