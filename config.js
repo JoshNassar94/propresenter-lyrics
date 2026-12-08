@@ -66,6 +66,10 @@ window.LYRICS_CONFIG = {
   tunnelDrop: 22,        // each line sits this much lower, so the next one shows below the current (vh)
   tunnelTwist: 0,        // each line turns this much around the tunnel (degrees)
 
+  // Per-song looks: a line "look: <preset name>" (or "look: tunnel") in any slide's notes in ProPresenter
+  // switches to that preset from the settings page while the song is live. false = always use the main look.
+  songLooks: true,
+
   // Rendering: 'auto' picks 'lite' inside ProPresenter's Web element (no blur/mask/scale, which it
   // can't draw smoothly) and 'full' in normal browsers. Force with 'full' or 'lite'.
   effects: 'auto',

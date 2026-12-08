@@ -39,6 +39,26 @@ Pick one in the settings page under **Style**, or with `?style=` in the URL. All
 
 Each 3D style has its own settings (3D space: depth, swing, drop, turn and tilt; tunnel: distance, drop and twist), and both share the camera lens. The previous and upcoming slide settings apply to every style.
 
+## Per-song looks (from slide notes)
+
+Each song can have its own look. In ProPresenter, add this line to the notes of any slide in the song. The title slide is a good place:
+
+```
+look: Tunnel Night
+```
+
+When that song goes live, the screens switch to the settings-page preset called **Tunnel Night**. They switch during the crossfade between songs, so nobody sees the change. Songs without a tag use the main look.
+
+- **Preset names:** save a preset on the settings page with **Save as…**, then use its name in the notes. Capital letters don't matter.
+- **Style only:** `look: tunnel`, `look: space` or `look: column` keeps the main look and only changes the style. That works with no preset at all. (If a preset has the same name, the preset wins.)
+- **Other notes:** the tag can share the notes with anything else. Only the `look:` line is read, and the audience never sees notes.
+- **A wrong name** (no preset or style by that name) falls back to the main look and logs a warning in the page's console.
+- **URL settings still win.** An output opened with `?style=column` stays in the column style, even for a tagged song.
+- **Editing the look while a tagged song is live:** the screens keep showing that song's preset. Changes to the main look appear on the next song without a tag. To change a song's look, load its preset, edit it and save it again under the same name.
+- **Turning it off:** set `songLooks: false` in `config.js`, or add `?songLooks=0` to an output's URL.
+
+The second song in mock mode, *Steady Ground*, is tagged `look: tunnel` as an example.
+
 ## Changing the look (settings page)
 
 Open `http://localhost:8080/settings.html`. From another computer on the network, use this Mac's address in place of `localhost`. The page has controls for:
@@ -58,7 +78,7 @@ With **Live** on (the default), every change reaches the screens as you drag: th
 - **Help:** hover over any setting, or its **?**, for what it does.
 - **Any value:** sliders cover the usual range. To go further, type into the number box next to a slider; the slider stretches to match.
 
-Which setting wins: `config.js` < saved look < URL parameters. A value set in an output's URL always beats the settings page, for that output only.
+Which setting wins: `config.js` < saved look (or the song's [preset from its slide notes](#per-song-looks-from-slide-notes)) < URL parameters. A value set in an output's URL always beats the settings page, for that output only.
 
 Fonts must be installed on the computer running OBS. In Chrome or Edge, **List fonts on this computer** adds every installed font to the menu. Anyone who can reach port 8080 can change the look, so keep the server on a trusted network.
 

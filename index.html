@@ -170,6 +170,47 @@ function applyLook(look) {
   if (document.fonts) document.fonts.ready.then(() => layout(true));
 }
 
+/* Per-song looks: a line like "look: Tunnel Night" in any slide's notes picks the preset of that name
+   (saved on the settings page). A style name ("look: tunnel") works too, on top of the main look.
+   Songs without a tag use the main look. Layering: config.js < main look or song preset < URL. */
+const LOOK_TAG = /^[ \t]*look[ \t]*[:=][ \t]*(.+?)[ \t]*$/im;
+const PREVIEW_PAGE = new URLSearchParams(location.search).has('preview');   // settings.html shows its own draft
+const SONG_LOOKS = C.songLooks !== false && !PREVIEW_PAGE;
+let savedLook = window.LYRICS_SAVED || {};
+let presets = window.LYRICS_PRESETS || {};
+let lookKey = JSON.stringify(savedLook);   // what is on screen now (C starts from the main look)
+
+function songLookTag(pres) {
+  for (const g of pres.groups || []) for (const sl of g.slides || []) {
+    const m = LOOK_TAG.exec(String(sl.notes || '').replace(/\r\n?/g, '\n'));
+    if (m) return m[1];
+  }
+  return '';
+}
+
+function resolveLook(tag) {
+  const t = String(tag || '').trim().toLowerCase();
+  if (!t || t === 'default' || t === 'main') return { look: savedLook };
+  const name = Object.keys(presets).find((n) => n.trim().toLowerCase() === t);
+  if (name) return { look: presets[name], why: `preset “${name}”` };
+  if (STYLES.includes(t)) return { look: Object.assign({}, savedLook, { style: t }), why: `style ${t}` };
+  console.warn(`[lyrics] slide notes ask for look “${tag}”, but there is no preset or style by that name; using the main look`);
+  return { look: savedLook };
+}
+
+/** Put the right look on screen for the current song (or the main look if it has no tag). */
+function refreshLook() {
+  if (!SONG_LOOKS) { if (!PREVIEW_PAGE) applyLookIfChanged(savedLook); return; }
+  const r = resolveLook(view.lookTag);
+  if (applyLookIfChanged(r.look) && r.why) console.log(`[lyrics] song look: ${r.why}`);
+}
+function applyLookIfChanged(look) {
+  const key = JSON.stringify(look);
+  if (key === lookKey) return false;
+  lookKey = key;
+  applyLook(Object.assign({}, window.LYRICS_CONFIG, look));
+  return true;
+}
 function clamp01(x) { return Math.max(0, Math.min(1, Number(x) || 0)); }
 
 let statusTimer = null;
@@ -190,6 +231,7 @@ const view = {
   flatIndex: null,   // ProPresenter's current slide index (flat)
   lineIndex: 0,      // which visible line the column is centred on
   dimAll: true,      // true when the current slide is hidden (blank/title)
+  lookTag: '',       // "look: …" from the song's slide notes
 };
 
 const hideGroupRe = C.hideGroupPattern ? new RegExp(C.hideGroupPattern, 'i') : null;
@@ -219,16 +261,19 @@ function renderPresentation(pres, flatIndex) {
     }
   }
 
-  const sameContent = view.uuid === pres.id?.uuid &&
+  const lookTag = songLookTag(pres);
+  const sameContent = view.uuid === pres.id?.uuid && lookTag === view.lookTag &&
     JSON.stringify(slides) === JSON.stringify(view.slides);
   if (sameContent) { if (flatIndex != null) goTo(flatIndex); return; }
 
   const isNewSong = view.uuid !== pres.id?.uuid;
   view.uuid = pres.id?.uuid || null;
   view.slides = slides;
+  view.lookTag = lookTag;
   view.flatIndex = flatIndex ?? (isNewSong ? 0 : view.flatIndex);
 
   const build = () => {
+    refreshLook();                      // while the old song is faded out, so the swap is hidden
     column.textContent = '';
     view.lines = [];
     slides.forEach((s, i) => {
@@ -712,8 +757,10 @@ if (PREVIEW) {
   });
 } else if (window.EventSource && location.protocol.startsWith('http')) {
   const events = new EventSource('/api/settings/events');
+  // A saved main look shows right away, unless the live song has its own look in its slide notes.
+  events.addEventListener('presets', (e) => { try { presets = JSON.parse(e.data) || {}; } catch {} });
   events.addEventListener('look', (e) => {
-    try { applyLook(Object.assign({}, window.LYRICS_CONFIG, JSON.parse(e.data))); } catch {}
+    try { savedLook = JSON.parse(e.data) || {}; refreshLook(); } catch {}
   });
   events.onerror = () => {};  // EventSource reconnects on its own if the server restarts
 }

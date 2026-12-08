@@ -9,10 +9,10 @@
 // (The page builds this from host/port in config.js, so there is only one place to set them.)
 //
 // Look settings (edited at /settings.html) are saved to settings.json next to this file:
-//   GET  /settings.js          -> window.LYRICS_SAVED = {...}   (loaded by index.html at startup)
+//   GET  /settings.js          -> window.LYRICS_SAVED = {...}, window.LYRICS_PRESETS = {...}   (loaded by index.html at startup)
 //   GET  /api/settings         -> { look, presets }
 //   PUT  /api/settings         -> save { look, presets }, push the new look to every open lyrics page
-//   GET  /api/settings/events  -> server-sent events, one 'look' event per save
+//   GET  /api/settings/events  -> server-sent events: a 'look' and a 'presets' event per save
 
 import http from 'node:http';
 import fs from 'node:fs';
@@ -87,8 +87,9 @@ function writeSettings(s) {
 }
 
 const listeners = new Set();
-function broadcast(look) {
-  const msg = `event: look\ndata: ${JSON.stringify(look)}\n\n`;
+function broadcast(saved) {
+  // presets first: a page showing a song with a look tag needs them before it re-applies the look
+  const msg = `event: presets\ndata: ${JSON.stringify(saved.presets)}\n\nevent: look\ndata: ${JSON.stringify(saved.look)}\n\n`;
   for (const res of listeners) res.write(msg);
 }
 
@@ -96,7 +97,9 @@ function settingsRoute(req, res, url) {
   const json = (code, body) => { res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify(body)); };
   if (url.pathname === '/settings.js') {
     res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-store' });
-    return res.end(`window.LYRICS_SAVED = ${JSON.stringify(readSettings().look).replace(/</g, '\\u003c')};\n`), true;
+    const { look, presets } = readSettings();
+    const js = (v) => JSON.stringify(v).replace(/</g, '\\u003c');
+    return res.end(`window.LYRICS_SAVED = ${js(look)};\nwindow.LYRICS_PRESETS = ${js(presets)};\n`), true;
   }
   if (url.pathname === '/api/settings/events') {
     res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive' });
@@ -118,7 +121,7 @@ function settingsRoute(req, res, url) {
       for (const [name, look] of Object.entries(body.presets || {}).slice(0, 50)) presets[String(name).slice(0, 60)] = cleanLook(look);
       const saved = { look: cleanLook(body.look), presets };
       try { writeSettings(saved); } catch (e) { return json(500, { error: e.message }); }
-      broadcast(saved.look);
+      broadcast(saved);
       json(200, saved);
     });
     return true;

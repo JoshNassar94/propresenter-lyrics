@@ -46,7 +46,8 @@
         destination: 'presentation',
         presentation_path: '',
         groups: [
-          { name: 'Title', color: null, slides: [s('Steady Ground')] },
+          // a per-song look: this song switches to the tunnel style (see "Per-song looks" in the README)
+          { name: 'Title', color: null, slides: [s('Steady Ground', { notes: 'look: tunnel' })] },
           { name: 'Verse 1', color: null, slides: [
             s('On steady ground I’ll make my stand\nHeld within Your faithful hand'),
             s('Though the storms may come and go\nYou are near, this much I know'),
