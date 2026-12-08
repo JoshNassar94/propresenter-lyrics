@@ -31,7 +31,10 @@ const MIME = {
 
 /* ---------------------------------------------------------------- saved look settings */
 
-const SETTINGS_FILE = path.join(ROOT, 'settings.json');
+// LYRICS_DATA_DIR moves it elsewhere (the NDI sender app keeps it in ~/Library/Application Support).
+const DATA_DIR = process.env.LYRICS_DATA_DIR || ROOT;
+fs.mkdirSync(DATA_DIR, { recursive: true });
+const SETTINGS_FILE = path.join(DATA_DIR, 'settings.json');
 
 // Only these config keys can be changed from the settings page. The limits only stop nonsense
 // (wrong types, negative sizes); the settings page decides what is sensible.

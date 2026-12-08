@@ -4,3 +4,6 @@ settings.json.tmp
 
 .DS_Store
 node_modules/
+ndi-sender/dist/
+ndi-sender/site/
+ndi-sender/vendor/
