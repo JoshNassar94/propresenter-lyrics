@@ -26,6 +26,18 @@ This page shows the whole song in one column. The live slide is centered, bright
 
 Mock mode needs no ProPresenter: open `http://localhost:8080/?mock=1`. It plays through two songs, including a title slide, a backward jump to the first chorus, a disabled slide and a blank. Keys: `←/→` step, `0–9` jump to a slide, `c` chorus, `b` blank, `x` clear, `n` next song, `space` pause or resume.
 
+## Styles
+
+Pick one in the settings page under **Style**, or with `?style=` in the URL. All styles follow ProPresenter live, including jumps back to a chorus and skipped slides.
+
+| Style | What it looks like |
+|---|---|
+| `column` | The whole song in one scrolling column (the original look) |
+| `space` | Lines float along a path in 3D depth. The camera glides and turns to each new slide, previous lines sweep past the camera, and upcoming ones wait in the distance. Uses the browser's own 3D, so there are no extra libraries |
+| `tunnel` | Zoom tunnel: each line starts small in the distance and the camera flies forward to it. The line you just sang flies past the camera |
+
+Each 3D style has its own settings (3D space: depth, swing, drop, turn and tilt; tunnel: distance, drop and twist), and both share the camera lens. The previous and upcoming slide settings apply to every style.
+
 ## Changing the look (settings page)
 
 Open `http://localhost:8080/settings.html`. From another computer on the network, use this Mac's address in place of `localhost`. The page has controls for:

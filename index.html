@@ -49,6 +49,24 @@
   body.align-center .line { margin-left: auto; margin-right: auto; }
   body.align-right .line { margin-left: auto; }
 
+  /* ---- Style: 3D space. Lines sit along a path in depth; the camera (the column) glides between them. */
+  body.is-3d #stage {
+    perspective: var(--persp, 1200px);
+    -webkit-mask-image: radial-gradient(ellipse 75% 70% at 50% 50%, #000 55%, transparent 100%);
+            mask-image: radial-gradient(ellipse 75% 70% at 50% 50%, #000 55%, transparent 100%);
+  }
+  body.is-3d #column {
+    left: 50%; top: calc(var(--anchor, 0.5) * 100%); right: auto; width: 0; height: 0; padding: 0;
+    transform-style: preserve-3d;
+  }
+  body.is-3d #column.animate { transition: transform var(--scroll-ms) var(--easing), opacity 260ms ease; }
+  body.is-3d .line {
+    position: absolute; left: 0; top: 0; margin: 0;
+    width: max-content; max-width: var(--max-w);
+    transform-origin: 50% 50%;
+    backface-visibility: hidden;
+  }
+
   #status {
     position: fixed; left: 12px; bottom: 12px; z-index: 5; display: none;
     font: 12px/1.3 ui-monospace, Menlo, monospace; color: #fff;
@@ -109,6 +127,10 @@ const LITE = C.effects === 'lite' ||
 const LITE_OFF = { blurPx: 0, belowBlurPx: 0, aboveScale: 1, belowScale: 1 };
 if (LITE) Object.assign(C, LITE_OFF);
 
+// visual styles: the scrolling column, plus two that place lines in 3D and move a camera between them
+const STYLES = ['column', 'space', 'tunnel'];
+const currentStyle = () => STYLES.find((k) => document.body.classList.contains('style-' + k)) || 'column';
+
 function applyStyle() {
   const r = document.documentElement.style;
   const set = (k, v) => r.setProperty(k, String(v));
@@ -124,7 +146,14 @@ function applyStyle() {
   document.body.classList.remove('align-left', 'align-center', 'align-right');
   document.body.classList.add('align-' + C.textAlign);
   document.body.classList.toggle('lite', LITE);
+    const style = STYLES.includes(C.style) ? C.style : 'column';
+  for (const k of STYLES) document.body.classList.toggle('style-' + k, k === style);
+  document.body.classList.toggle('is-3d', style !== 'column');
+  set('--anchor', C.anchor);
+  set('--persp', vh(C.spacePerspective) + 'px');
 }
+const vh = (v) => (Number(v) || 0) * innerHeight / 100;
+const vw = (v) => (Number(v) || 0) * innerWidth / 100;
 applyStyle();
 
 /** Apply a new look (from the settings page) without reloading or losing the current slide. */
@@ -259,6 +288,9 @@ function layout(instant, distance = 1) {
   const lines = view.lines;
   if (!lines.length) return;
   const active = lines[view.lineIndex] || lines[0];
+  const style = currentStyle();
+  const is3d = style !== 'column';
+  const camZ = is3d ? place3d(style, view.lineIndex).z : 0;
 
   // per-line look
   // Previous (above) and upcoming (below) slides use the same rules, each with its own settings:
@@ -282,10 +314,33 @@ function layout(instant, distance = 1) {
     ln.el.classList.toggle('active', d === 0 && !view.dimAll);
     ln.el.classList.toggle('above', d < 0);
     ln.el.classList.toggle('below', d > 0 || (d === 0 && view.dimAll));
+    if (is3d) {
+      const pl = place3d(style, i);
+      // fade out lines that come toward the camera, before they pass behind it
+      if (pl.z != null) {
+        const relZ = pl.z - camZ;
+        // (in the tunnel the line just sung is always gone by the time the camera reaches the next one)
+        const fadeBy = style === 'tunnel' ? Math.min(vh(C.tunnelDepth) * 0.5, vh(C.spacePerspective) * 0.85) : vh(C.spacePerspective) * 0.85;
+        if (relZ > 0) o *= clamp01(1 - relZ / fadeBy);
+      }
+      ln.el.style.transform = pl.line + ` translate(-50%, -50%) scale(${scale})`;
+    } else {
+      ln.el.style.transform = scale === 1 ? 'none' : `scale(${scale})`;
+    }
     ln.el.style.opacity = o.toFixed(3);
     ln.el.style.filter = blur > 0.05 ? `blur(${blur.toFixed(2)}px)` : 'none';
-    ln.el.style.transform = scale === 1 ? 'none' : `scale(${scale})`;
   });
+
+  if (is3d) {
+    // the camera: move the whole world so the active line sits at the anchor, facing the viewer
+    const ms = Math.min(C.scrollMs + 60 * Math.max(0, distance - 1), C.scrollMs * 2);
+    column.style.setProperty('--scroll-ms', ms + 'ms');
+    const cam = place3d(style, view.lineIndex).cam;
+    if (instant) { column.classList.remove('animate'); column.style.transform = cam; void column.offsetHeight; }
+    column.classList.add('animate');
+    column.style.transform = cam;
+    return;
+  }
 
   // column position (offsetTop/Height ignore the scale transform, so measurements are stable)
   const target = stage.clientHeight * Number(C.anchor) - (active.el.offsetTop + active.el.offsetHeight / 2);
@@ -300,6 +355,45 @@ function layout(instant, distance = 1) {
     column.classList.add('animate');
     column.style.transform = `translate3d(0, ${target}px, 0)`;
   }
+}
+
+/* 3D space: where line i lives. A gentle, never-repeating path: each line is a little deeper,
+   swung left or right, a little lower, and turned to face slightly inward. */
+function spacePoint(i) {
+  const n = (k) => Math.sin(k * 12.9898 + 4.1414) * 0.5 + Math.sin(k * 3.7 + 1.3) * 0.5;   // smooth-ish -1..1
+  return {
+    x: vw(C.spaceSpread) * n(i),
+    y: vh(C.spaceRise) * i + vh(C.spaceSpread) * 0.25 * n(i + 50),
+    z: -vh(C.spaceDepth) * i,
+    turn: Number(C.spaceTurn) * n(i + 100),     // degrees around the vertical axis
+    tilt: Number(C.spaceTurn) * 0.3 * n(i + 150),
+    roll: Number(C.spaceRoll) * n(i + 200),
+  };
+}
+function spaceTransform(i) {
+  const p = spacePoint(i);
+  return `translate3d(${p.x}px, ${p.y}px, ${p.z}px) rotateY(${p.turn}deg) rotateX(${p.tilt}deg) rotateZ(${p.roll}deg)`;
+}
+
+/* Where line i sits in each 3D style:
+   line = its transform in the world, cam = the world transform that brings it to the viewer,
+   z = its depth (used to fade lines out before they fly behind the camera; null = never). */
+function place3d(style, i) {
+  if (style === 'tunnel') {
+    // Zoom tunnel: each line further down the same axis; the camera flies forward through them.
+    const z = -vh(C.tunnelDepth) * i, y = vh(C.tunnelDrop) * i, roll = Number(C.tunnelTwist) * i;
+    return {
+      line: `translate3d(0px, ${y}px, ${z}px) rotateZ(${roll}deg)`,
+      cam: `rotateZ(${-roll}deg) translate3d(0px, ${-y}px, ${-z}px)`,
+      z,
+    };
+  }
+  const p = spacePoint(i);
+  return {
+    line: spaceTransform(i),
+    cam: `rotateZ(${-p.roll}deg) rotateX(${-p.tilt}deg) rotateY(${-p.turn}deg) translate3d(${-p.x}px, ${-p.y}px, ${-p.z}px)`,
+    z: p.z,
+  };
 }
 
 new ResizeObserver(() => layout(true)).observe(stage);

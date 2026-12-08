@@ -51,6 +51,21 @@ window.LYRICS_CONFIG = {
   belowBlurPx: 0.6,
   belowScale: 0.96,
 
+  // Visual style: 'column' (scrolling list), 'space' (3D camera path) or 'tunnel' (zoom tunnel)
+  style: 'column',
+  spacePerspective: 110, // camera lens for the 3D styles: smaller = more dramatic depth (vh)
+  // 3D space
+  spaceDepth: 55,        // distance between lines, going into the screen (vh)
+  spaceSpread: 24,       // how far lines swing left and right (vw)
+  spaceRise: 24,          // how much lower each line sits than the one before (vh)
+  spaceTurn: 14,         // how much lines turn to face different ways (degrees)
+  spaceRoll: 2,          // how much lines tilt (degrees)
+
+  // Zoom tunnel
+  tunnelDepth: 160,      // distance between lines along the tunnel (vh)
+  tunnelDrop: 22,        // each line sits this much lower, so the next one shows below the current (vh)
+  tunnelTwist: 0,        // each line turns this much around the tunnel (degrees)
+
   // Rendering: 'auto' picks 'lite' inside ProPresenter's Web element (no blur/mask/scale, which it
   // can't draw smoothly) and 'full' in normal browsers. Force with 'full' or 'lite'.
   effects: 'auto',

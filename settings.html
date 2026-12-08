@@ -210,6 +210,34 @@ function sideControls(side, name, where, further) {
 }
 
 const SECTIONS = [
+  ['Style', true, [
+    { key: 'style', label: 'Style', type: 'select', options: [['column', 'Scrolling column'], ['space', '3D space'], ['tunnel', 'Zoom tunnel']],
+      tip: 'Scrolling column: the whole song in a list. 3D space: lines float along a path in depth and the camera glides to each one. Zoom tunnel: each line flies in from the distance and the camera flies forward through them.' },
+  ]],
+  ['3D space', true, [
+    { key: 'spaceDepth', label: 'Depth between lines', type: 'range', min: 0, max: 200, step: 1, suffix: 'vh',
+      tip: 'How far apart the lines are going into the screen. More depth means a longer camera flight between slides.' },
+    { key: 'spaceSpread', label: 'Side-to-side swing', type: 'range', min: 0, max: 60, step: 0.5, suffix: 'vw',
+      tip: 'How far lines wander left and right along the path.' },
+    { key: 'spaceRise', label: 'Drop per line', type: 'range', min: -40, max: 40, step: 0.5, suffix: 'vh',
+      tip: 'How much lower each line sits than the one before. Negative makes the path climb.' },
+    { key: 'spaceTurn', label: 'Turn', type: 'range', min: 0, max: 60, step: 0.5, suffix: '°',
+      tip: 'How much each line is turned to face a different way. The camera turns to face each line as it arrives.' },
+    { key: 'spaceRoll', label: 'Tilt', type: 'range', min: 0, max: 30, step: 0.5, suffix: '°',
+      tip: 'How much lines lean. A little adds movement; a lot feels like a roller coaster.' },
+  ], { when: ['space'] }],
+  ['Zoom tunnel', true, [
+    { key: 'tunnelDepth', label: 'Distance between lines', type: 'range', min: 20, max: 600, step: 1, suffix: 'vh',
+      tip: 'How far the camera flies per slide. More distance means the next line starts smaller and the fly-through is faster.' },
+    { key: 'tunnelDrop', label: 'Drop per line', type: 'range', min: -60, max: 60, step: 0.5, suffix: 'vh',
+      tip: 'Each line sits this much lower, so the next one shows below the current one. 0 puts them all dead center.' },
+    { key: 'tunnelTwist', label: 'Twist', type: 'range', min: -45, max: 45, step: 0.5, suffix: '°',
+      tip: 'Each line is turned this much around the tunnel, so the flight spirals.' },
+  ], { when: ['tunnel'] }],
+  ['Camera', true, [
+    { key: 'spacePerspective', label: 'Lens', type: 'range', min: 30, max: 400, step: 1, suffix: 'vh',
+      tip: 'Smaller is a wide-angle lens with dramatic depth; larger is flatter and calmer.' },
+  ], { when: ['space', 'tunnel'] }],
   ['Text', true, [
     { key: 'fontFamily', label: 'Font', type: 'font', tip: 'Typeface for the lyrics. It must be installed on the computer running OBS.' },
     { key: 'fontWeight', label: 'Weight', type: 'select', options: [[100, 'Thin 100'], [200, 'Extra light 200'], [300, 'Light 300'], [400, 'Regular 400'], [500, 'Medium 500'], [600, 'Semibold 600'], [700, 'Bold 700'], [800, 'Extra bold 800'], [900, 'Black 900']], number: true,
@@ -327,7 +355,9 @@ function buildControls() {
       head.append(copy);
     }
     head.append(reset);
-    root.append(el('details', { open }, head, rows));
+    const sec = el('details', { open }, head, rows);
+    if (opts.when) sectionsByStyle.push([sec, opts.when]);   // only shown for these styles
+    root.append(sec);
   }
 }
 
@@ -488,8 +518,10 @@ const full = (look) => pick(Object.assign({}, DEFAULTS, look));
 const diff = (o) => Object.fromEntries(KEYS.filter((k) => o[k] !== DEFAULTS[k]).map((k) => [k, o[k]]));
 const same = (a, b) => KEYS.every((k) => a[k] === b[k]);
 
+const sectionsByStyle = [];
 function refresh(syncControls) {
   if (syncControls) setters.forEach((s) => s());
+  for (const [sec, styles] of sectionsByStyle) sec.classList.toggle('hidden', !styles.includes(draft.style || 'column'));
   $('#undo').disabled = !history.past.length;
   $('#redo').disabled = !history.future.length;
   sendPreview();

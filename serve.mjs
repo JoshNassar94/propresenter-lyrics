@@ -51,6 +51,10 @@ const ALLOWED = {
   aboveFade: num(0, 1), belowFade: num(0, 1), aboveMinOpacity: num(0, 1), belowMinOpacity: num(0, 1),
   blurPx: num(0, 500), belowBlurPx: num(0, 500), aboveScale: num(0, 10), belowScale: num(0, 10),
   scrollMs: num(0, 60000),
+  style: str(/^(column|space|tunnel)$/),
+  tunnelDepth: num(0, 5000), tunnelDrop: num(-500, 500), tunnelTwist: num(-180, 180),
+  spaceDepth: num(0, 1000), spaceSpread: num(-500, 500), spaceRise: num(-500, 500), spaceTurn: num(-180, 180),
+  spaceRoll: num(-180, 180), spacePerspective: num(1, 5000),
 };
 
 function cleanLook(look) {
