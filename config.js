@@ -78,6 +78,11 @@ window.LYRICS_CONFIG = {
   scrollMs: 520,                          // base duration of the column move
   easing: 'cubic-bezier(0.22, 0.8, 0.26, 1)',
 
+  // Blank slides (no words): 'hide' skips them; 'space' leaves an empty gap in the scroll, so when a
+  // blank slide is live the sung lines move up and nothing sits on the current-slide spot
+  blankSlides: 'hide',
+  blankHeight: '2em',    // height of that gap ('space' only), relative to the text size
+
   // Which ProPresenter slides to hide
   hideEmptySlides: true,
   hideDisabledSlides: true,

@@ -39,6 +39,7 @@
     transition: opacity var(--scroll-ms) var(--easing), filter var(--scroll-ms) var(--easing),
                 transform var(--scroll-ms) var(--easing), color var(--scroll-ms) var(--easing);
   }
+  .line.spacer { height: var(--blank-h, 2em); }   /* a blank slide kept as empty space */
   .line.above { color: var(--above); }
   .line.below { color: var(--below); }
   .line.active { color: var(--active); }
@@ -138,7 +139,7 @@ function applyStyle() {
   set('--font', C.fontFamily); set('--weight', C.fontWeight); set('--size', C.fontSize);
   set('--lh', C.lineHeight); set('--ls', C.letterSpacing); set('--tt', C.textTransform);
   set('--align', C.textAlign); set('--origin', C.textAlign === 'center' ? 'center' : C.textAlign === 'right' ? 'right' : 'left');
-  set('--max-w', C.maxWidth); set('--pad-x', C.paddingX); set('--gap', C.slideGap);
+  set('--max-w', C.maxWidth); set('--pad-x', C.paddingX); set('--gap', C.slideGap); set('--blank-h', C.blankHeight || '2em');
   set('--active', C.activeColor); set('--inactive', C.inactiveColor || '#ffffff');
   set('--above', C.aboveColor || C.inactiveColor || '#ffffff'); set('--below', C.belowColor || C.inactiveColor || '#ffffff'); set('--shadow', C.textShadow);
   set('--scroll-ms', C.scrollMs + 'ms'); set('--easing', C.easing);
@@ -159,12 +160,15 @@ applyStyle();
 /** Apply a new look (from the settings page) without reloading or losing the current slide. */
 function applyLook(look) {
   const base = window.LYRICS_CONFIG || {};
+  const blanksWere = C.blankSlides;
   for (const k of Object.keys(look || {})) {
     if (URL_KEYS.has(k) || !(k in base)) continue;   // URL parameters still win; ignore unknown keys
     C[k] = look[k];
   }
   if (LITE) Object.assign(C, LITE_OFF);
   applyStyle();
+  // blank slides switched between hidden and kept as space: the column's lines change, so rebuild it
+  if (C.blankSlides !== blanksWere && view.pres && !view.building) setTimeout(rebuildColumn, 0);
   // let the browser restyle, then re-centre the active line (font size/spacing change its position)
   requestAnimationFrame(() => layout(true));
   if (document.fonts) document.fonts.ready.then(() => layout(true));
@@ -232,6 +236,7 @@ const view = {
   lineIndex: 0,      // which visible line the column is centred on
   dimAll: true,      // true when the current slide is hidden (blank/title)
   lookTag: '',       // "look: …" from the song's slide notes
+  pres: null,        // the presentation on screen (to rebuild it when settings change)
 };
 
 const hideGroupRe = C.hideGroupPattern ? new RegExp(C.hideGroupPattern, 'i') : null;
@@ -246,43 +251,93 @@ function cleanText(t) {
 function isHidden(slide, flat) {
   if (C.skipFirstSlide && flat === 0) return true;
   if (C.hideDisabledSlides && slide.enabled === false) return true;
+  if (!slide.text && C.blankSlides === 'space') return false;   // kept as a gap, whatever its group is called
   if (C.hideEmptySlides && !slide.text) return true;
   if (hideGroupRe && hideGroupRe.test((slide.group || '').trim())) return true;
   if (hideLabelRe && hideLabelRe.test((slide.label || '').trim())) return true;
   return false;
 }
 
+const sameText = (a, b) => a.replace(/\s+/g, ' ').toLowerCase() === b.replace(/\s+/g, ' ').toLowerCase();
+
+/**
+ * Turn ProPresenter's slide number into a position in our slide list.
+ * ProPresenter counts slides in the song's selected arrangement, but the song data it sends lists the
+ * groups without the arrangement, so the two counts differ whenever an arrangement is in use.
+ * `live` ({ text, next } from /v1/status/slide) lets us find the slide by its words instead.
+ * Returns { flat, hidden }; hidden means the live slide has no lyrics (keep position, dim everything).
+ */
+function resolveLive(slides, ppIndex, live) {
+  if (!live || live.text == null || !slides.length) return { flat: ppIndex, hidden: false };
+  const text = cleanText(live.text), next = cleanText(live.next);
+  if (slides[ppIndex] && sameText(slides[ppIndex].text, text)) return { flat: ppIndex, hidden: !text };
+  // A blank slide has no words to find, and jumping to some other blank (often the song's last slide)
+  // would scroll far away. Stay on the line just sung and dim it.
+  if (!text) return { flat: view.flatIndex ?? 0, hidden: true };
+  const hits = [];
+  slides.forEach((s, i) => { if (sameText(s.text, text)) hits.push(i); });
+  if (!hits.length) return { flat: ppIndex, hidden: false };
+  // repeated words (a chorus listed twice): prefer the copy followed by the same next slide, then the nearest
+  const byNext = next ? hits.filter((i) => slides.slice(i + 1).some((s) => s.text) &&
+    sameText(slides.slice(i + 1).find((s) => s.text).text, next)) : [];
+  const pool = byNext.length ? byNext : hits;
+  const near = view.flatIndex ?? ppIndex;
+  const flat = pool.reduce((a, b) => (Math.abs(b - near) < Math.abs(a - near) ? b : a));
+  return { flat, hidden: false };
+}
+
+/**
+ * The song's groups in the order ProPresenter plays them. ProPresenter counts slides in the selected
+ * arrangement (repeats and blanks included), and newer versions send the arrangements with each song:
+ * { arrangements: [{ id: { uuid }, groups: [group uuid, ...] }], current_arrangement: uuid }.
+ * Without them (older versions, or no arrangement picked) the groups are used as listed.
+ */
+function arrangedGroups(pres) {
+  const groups = pres.groups || [];
+  const arr = (pres.arrangements || []).find((a) => a.id && a.id.uuid === pres.current_arrangement);
+  if (!arr || !Array.isArray(arr.groups) || !arr.groups.length) return groups;
+  const byId = new Map(groups.filter((g) => g.uuid).map((g) => [g.uuid, g]));
+  const ordered = arr.groups.map((id) => byId.get(id)).filter(Boolean);
+  return ordered.length ? ordered : groups;
+}
+
 /** Build the column for a presentation (ProPresenter /v1/presentation/{uuid} shape). */
-function renderPresentation(pres, flatIndex) {
+function renderPresentation(pres, ppIndex, live) {
   const slides = [];
-  for (const g of pres.groups || []) {
+  for (const g of arrangedGroups(pres)) {
     for (const s of g.slides || []) {
       slides.push({ text: cleanText(s.text), enabled: s.enabled, label: s.label || '', group: g.name || '' });
     }
   }
+  const where = ppIndex == null ? null : resolveLive(slides, ppIndex, live);
+  const flatIndex = where ? where.flat : null;
 
   const lookTag = songLookTag(pres);
   const sameContent = view.uuid === pres.id?.uuid && lookTag === view.lookTag &&
     JSON.stringify(slides) === JSON.stringify(view.slides);
-  if (sameContent) { if (flatIndex != null) goTo(flatIndex); return; }
+  if (sameContent) { if (where) goTo(where.flat, { hidden: where.hidden }); return; }
 
   const isNewSong = view.uuid !== pres.id?.uuid;
+  view.pres = pres;
   view.uuid = pres.id?.uuid || null;
   view.slides = slides;
   view.lookTag = lookTag;
   view.flatIndex = flatIndex ?? (isNewSong ? 0 : view.flatIndex);
+  view.liveHidden = where ? where.hidden : false;
 
   const build = () => {
+    view.building = true;
     refreshLook();                      // while the old song is faded out, so the swap is hidden
+    view.building = false;
     column.textContent = '';
     view.lines = [];
     slides.forEach((s, i) => {
       if (isHidden(s, i)) return;
       const el = document.createElement('div');
-      el.className = 'line';
+      el.className = s.text ? 'line' : 'line spacer';
       el.textContent = s.text;            // textContent: never inject HTML from slides
       column.appendChild(el);
-      view.lines.push({ el, flat: i });
+      view.lines.push({ el, flat: i, spacer: !s.text });
     });
     // map every flat index to a visible line (hidden slides point at the nearest previous visible line)
     view.flatToLine = slides.map((_, i) => {
@@ -292,7 +347,7 @@ function renderPresentation(pres, flatIndex) {
       return { line: best < 0 ? 0 : best, exact };
     });
     view.swapping = false;
-    goTo(view.flatIndex ?? 0, { instant: true });
+    goTo(view.flatIndex ?? 0, { instant: true, hidden: view.liveHidden });
   };
 
   if (isNewSong && column.childElementCount) {
@@ -305,7 +360,16 @@ function renderPresentation(pres, flatIndex) {
   }
 }
 
+/** Rebuild the column for the song on screen, keeping the current slide (after a settings change). */
+function rebuildColumn() {
+  if (!view.pres) return;
+  view.slides = [];                    // forces a rebuild in renderPresentation
+  const mine = pendingUuid === view.uuid;
+  renderPresentation(view.pres, mine ? pendingIndex : view.flatIndex, mine ? pendingLive : null);
+}
+
 function clearPresentation() {
+  view.pres = null;
   view.uuid = null; view.slides = []; view.lines = []; view.flatToLine = [];
   stage.classList.add('cleared');
   setTimeout(() => { if (!view.uuid) column.textContent = ''; }, 650);
@@ -314,12 +378,15 @@ function clearPresentation() {
 /** Move to ProPresenter's flat slide index. Works for any jump: forward, backward, repeats. */
 function goTo(flatIndex, opts = {}) {
   view.flatIndex = flatIndex;
+  view.liveHidden = !!opts.hidden;
   if (view.swapping) return;           // applied once the new song is built
   if (!view.lines.length) { if (C.onClear === 'fade') stage.classList.add('cleared'); return; }
   const m = view.flatToLine[flatIndex];
   let lineIndex, hidden;
   if (!m) { lineIndex = view.lineIndex; hidden = true; }      // index out of range (presentation edited?)
   else { lineIndex = m.line; hidden = !m.exact; }
+  // the live slide has no lyrics (blank): dim, unless that blank is kept as space (then it is the current line)
+  if (opts.hidden && !(m && m.exact && view.lines[m.line].spacer)) hidden = true;
   if (hidden && C.onHiddenSlide === 'hold') hidden = false;
   stage.classList.remove('cleared');
   const prev = view.lineIndex;
@@ -450,19 +517,23 @@ if (document.fonts) document.fonts.ready.then(() => layout(true));
 const sink = {
   presentation(pres) {               // full presentation object, or null
     if (!pres || !pres.groups) { pendingIndex = null; clearPresentation(); return; }
-    renderPresentation(pres, pendingUuid === pres.id?.uuid ? pendingIndex : null);
+    const mine = pendingUuid === pres.id?.uuid;
+    renderPresentation(pres, mine ? pendingIndex : null, mine ? pendingLive : null);
   },
-  index(flat, uuid) {                // flat slide index + presentation uuid, or null when cleared
+  // ProPresenter's slide number + presentation uuid (null when cleared), and optionally the live
+  // slide's words { text, next } so the right line is found even when an arrangement is in use
+  index(flat, uuid, live) {
     if (flat == null) {
       if (C.onClear === 'fade') stage.classList.add('cleared');
       return;
     }
-    pendingIndex = flat; pendingUuid = uuid || view.uuid;
+    pendingIndex = flat; pendingUuid = uuid || view.uuid; pendingLive = live || null;
     if (uuid && uuid !== view.uuid) { source.loadPresentation && source.loadPresentation(uuid); return; }
-    goTo(flat);
+    const where = resolveLive(view.slides, flat, live);
+    goTo(where.flat, { hidden: where.hidden });
   },
 };
-let pendingIndex = null, pendingUuid = null;
+let pendingIndex = null, pendingUuid = null, pendingLive = null;
 let source;
 
 /* ----- ProPresenter 7 network API ----- */
@@ -472,6 +543,7 @@ class ProPresenter {
     this.base = null;
     this.loadingUuid = null;
     this.streamFailures = 0;
+    this.indexSeq = 0;
     this.mode = C.useStream ? 'stream' : 'poll';
   }
 
@@ -549,13 +621,21 @@ class ProPresenter {
     } finally { this.loadingUuid = null; }
   }
 
-  onIndex(data) {
+  async onIndex(data) {
     if (!data) return;
     const pi = data.presentation_index;
     this.lastFlat = pi ? Number(pi.index) : null;
     this.lastUuid = pi && pi.presentation_id ? pi.presentation_id.uuid : null;
+    const seq = ++this.indexSeq;
     if (!pi) { sink.index(null); return; }
-    sink.index(Number(pi.index), pi.presentation_id && pi.presentation_id.uuid);
+    // The slide number counts the selected arrangement; the live slide's words let us place it exactly.
+    let live = null;
+    try {
+      const st = await this.get('/v1/status/slide');
+      if (st && st.current) live = { text: st.current.text || '', next: (st.next && st.next.text) || '' };
+    } catch { /* older ProPresenter: fall back to the number alone */ }
+    if (seq !== this.indexSeq) return;   // a newer slide change arrived meanwhile
+    sink.index(Number(pi.index), pi.presentation_id && pi.presentation_id.uuid, live);
   }
 
   onActive(data) {

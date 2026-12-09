@@ -264,6 +264,12 @@ const SECTIONS = [
   ]],
   ['Previous slides', true, sideControls('above', 'Previous', 'already sung, above the current one', 'further up'), { copy: 'below' }],
   ['Upcoming slides', true, sideControls('below', 'Upcoming', 'still to come, below the current one', 'further down'), { copy: 'above' }],
+  ['Blank slides', true, [
+    { key: 'blankSlides', label: 'Blank slides', type: 'select', options: [['hide', 'Hide them'], ['space', 'Leave a space']],
+      tip: 'What to do with slides that have no words. Hide: they are skipped and the screen dims while one is live. Leave a space: they become an empty gap in the scroll, so the sung lines move up and the current spot is empty.' },
+    { key: 'blankHeight', label: 'Space height', type: 'range', min: 0, max: 10, step: 0.1, unit: 'em',
+      tip: 'How tall the empty gap is, relative to the text size. Only used with Leave a space.' },
+  ]],
   ['Motion', true, [
     { key: 'scrollMs', label: 'Scroll time', type: 'range', min: 0, max: 4000, step: 10, suffix: 'ms',
       tip: 'How long the column takes to glide to the new slide. Lower is snappier.' },

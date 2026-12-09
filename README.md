@@ -68,6 +68,7 @@ Open `http://localhost:8080/settings.html`. From another computer on the network
 - current slide color and background (transparent or solid)
 - drop shadow: softness, strength, offset and color
 - previous and upcoming slides, each with the same set of settings: how many show, color, brightness, extra fade per slide, minimum brightness, blur and size. **Copy from upcoming** / **Copy from previous** makes one side match the other in a click
+- blank slides: hide them (the screen dims while one is live), or leave an empty space of a set height in the scroll, so the sung lines move up and the current-slide spot is empty
 - scroll speed
 
 With **Live** on (the default), every change reaches the screens as you drag: the NDI sender app or OBS browser source, the NDI feed into ProPresenter, and any other open lyrics page. They restyle in place, without reloading or losing their place in the song. Turn **Live** off to experiment in the preview only, then click **Apply to output** (or **Revert**).
