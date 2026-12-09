@@ -267,7 +267,9 @@ const sameText = (a, b) => a.replace(/\s+/g, ' ').toLowerCase() === b.replace(/\
  * `live` ({ text, next } from /v1/status/slide) lets us find the slide by its words instead.
  * Returns { flat, hidden }; hidden means the live slide has no lyrics (keep position, dim everything).
  */
-function resolveLive(slides, ppIndex, live) {
+function resolveLive(slides, ppIndex, live, exact = view.arranged) {
+  // With the arrangement known, ProPresenter's number points straight at the slide: no guessing needed.
+  if (exact && slides[ppIndex]) return { flat: ppIndex, hidden: false };
   if (!live || live.text == null || !slides.length) return { flat: ppIndex, hidden: false };
   const text = cleanText(live.text), next = cleanText(live.next);
   if (slides[ppIndex] && sameText(slides[ppIndex].text, text)) return { flat: ppIndex, hidden: !text };
@@ -297,28 +299,32 @@ function arrangedGroups(pres) {
   const arr = (pres.arrangements || []).find((a) => a.id && a.id.uuid === pres.current_arrangement);
   if (!arr || !Array.isArray(arr.groups) || !arr.groups.length) return groups;
   const byId = new Map(groups.filter((g) => g.uuid).map((g) => [g.uuid, g]));
-  const ordered = arr.groups.map((id) => byId.get(id)).filter(Boolean);
-  return ordered.length ? ordered : groups;
+  const ordered = arr.groups.map((id) => byId.get(id));
+  return ordered.every(Boolean) ? Object.assign(ordered, { arranged: true }) : groups;
 }
 
 /** Build the column for a presentation (ProPresenter /v1/presentation/{uuid} shape). */
 function renderPresentation(pres, ppIndex, live) {
   const slides = [];
-  for (const g of arrangedGroups(pres)) {
+  const groups = arrangedGroups(pres);
+  for (const g of groups) {
     for (const s of g.slides || []) {
       slides.push({ text: cleanText(s.text), enabled: s.enabled, label: s.label || '', group: g.name || '' });
     }
   }
-  const where = ppIndex == null ? null : resolveLive(slides, ppIndex, live);
+  const arranged = !!groups.arranged;
+  const where = ppIndex == null ? null : resolveLive(slides, ppIndex, live, arranged);
   const flatIndex = where ? where.flat : null;
 
   const lookTag = songLookTag(pres);
   const sameContent = view.uuid === pres.id?.uuid && lookTag === view.lookTag &&
     JSON.stringify(slides) === JSON.stringify(view.slides);
+  view.arranged = arranged;
   if (sameContent) { if (where) goTo(where.flat, { hidden: where.hidden }); return; }
 
   const isNewSong = view.uuid !== pres.id?.uuid;
   view.pres = pres;
+  view.arranged = arranged;
   view.uuid = pres.id?.uuid || null;
   view.slides = slides;
   view.lookTag = lookTag;
@@ -623,6 +629,7 @@ class ProPresenter {
 
   async onIndex(data) {
     if (!data) return;
+    this.indexAt = performance.now();
     const pi = data.presentation_index;
     this.lastFlat = pi ? Number(pi.index) : null;
     this.lastUuid = pi && pi.presentation_id ? pi.presentation_id.uuid : null;
@@ -640,6 +647,7 @@ class ProPresenter {
 
   onActive(data) {
     if (!data) return;
+    this.activeAt = performance.now();
     sink.presentation(data.presentation || null);
   }
 
@@ -663,14 +671,20 @@ class ProPresenter {
       if (busy) return;
       busy = true;
       try {
+        // An answer is stale if the stream delivered something newer while it was on its way: acting on
+        // it would jump back to the previous slide (or song) and then forward again on the next poll.
+        const sent = performance.now();
         const idx = await this.get('/v1/presentation/slide_index');
         fails = 0;
         const pi = idx && idx.presentation_index;
         const flat = pi ? Number(pi.index) : null;
         const uuid = pi && pi.presentation_id && pi.presentation_id.uuid;
-        if (flat !== this.lastFlat || uuid !== this.lastUuid) this.onIndex(idx);
-        if (++tick % Math.max(1, Math.round(3000 / C.pollMs)) === 0)   // pick up slide edits
-          this.onActive(await this.get('/v1/presentation/active'));
+        if ((flat !== this.lastFlat || uuid !== this.lastUuid) && !(this.indexAt > sent)) this.onIndex(idx);
+        if (++tick % Math.max(1, Math.round(3000 / C.pollMs)) === 0) {  // pick up slide edits
+          const sentA = performance.now();
+          const active = await this.get('/v1/presentation/active');
+          if (!(this.activeAt > sentA)) this.onActive(active);
+        }
       } catch { if (++fails >= 3) ctl.abort(); }
       finally { busy = false; }
     }, C.pollMs);
