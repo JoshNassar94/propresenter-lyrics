@@ -4,6 +4,14 @@ Worship Lyrics reads the live slide from ProPresenter and turns the song into a 
 
 **[Download the latest release](https://github.com/JoshNassar94/propresenter-lyrics/releases/latest)** · **[Setup guide (PDF)](docs/Worship%20Lyrics%20Setup%20Guide.pdf)**
 
+![Worship Lyrics following a song in its three styles: scrolling column, 3D space and zoom tunnel](docs/media/demo.gif)
+
+| Scrolling column | 3D space | Zoom tunnel |
+|---|---|---|
+| ![Scrolling column style](docs/media/column.png) | ![3D space style](docs/media/space.png) | ![Zoom tunnel style](docs/media/tunnel.png) |
+
+*Shown over a sample background. In ProPresenter the lyrics sit over your own background or video.*
+
 ## What you need
 
 - A Mac with Apple Silicon (M1 or newer), running ProPresenter 7.9.1 or newer
