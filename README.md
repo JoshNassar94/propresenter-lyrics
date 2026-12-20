@@ -81,9 +81,11 @@ Hover over any setting, or its **?**, to see what it does. Fonts must be install
 | Menu bar stays at **NDI ○** | ProPresenter isn't using the feed. Check the video input and that the prop is on. |
 | A title slide shows up as lyrics | Name its group or label **Title**. |
 
-## NDI
+## License
 
-The app includes the NDI® runtime, which is redistributed under its own license (`libndi_licenses.txt` inside the app). NDI® is a registered trademark of Vizrt NDI AB.
+Free to use, change and share under the [MIT License](LICENSE).
+
+The app includes the NDI® runtime, which is redistributed under its own license (`libndi_licenses.txt` inside the app) and isn't covered by the MIT License. NDI® is a registered trademark of Vizrt NDI AB.
 
 ---
 

@@ -1,6 +1,7 @@
 {
   "name": "worship-lyrics-ndi",
   "version": "0.1.0",
+  "license": "MIT",
   "private": true,
   "description": "Renders the lyrics page offscreen and sends it as an NDI source (replaces OBS)",
   "main": "main.js",
