@@ -1,6 +1,103 @@
 # Worship Lyrics: a scrolling lyrics view driven by ProPresenter 7
 
-This page shows the whole song in one column. The live slide is centered, bright and sharp. Lines above fade away, and lines below stay dimmed but readable. When the operator changes slides in ProPresenter, the column eases to the new slide. That works forward, backward, or back to a repeated chorus.
+Worship Lyrics reads the live slide from ProPresenter and turns the song into a smooth scrolling lyrics view. It sends that view back into ProPresenter as a live video feed (NDI) with a transparent background. The live line is bright and sharp, sung lines fade away, and upcoming lines wait below. It follows the operator forward, backward and back to a repeated chorus.
+
+**[Download the latest release](https://github.com/JoshNassar94/propresenter-lyrics/releases/latest)** · **[Setup guide (PDF)](docs/Worship%20Lyrics%20Setup%20Guide.pdf)**
+
+## What you need
+
+- A Mac with Apple Silicon (M1 or newer), running ProPresenter 7.9.1 or newer
+- `Worship-Lyrics-arm64.zip` from the [latest release](https://github.com/JoshNassar94/propresenter-lyrics/releases/latest)
+- Nothing else: no OBS, Node or NDI install
+
+## 1. Install the app (once)
+
+1. Double-click the zip to unzip it. Drag **Worship Lyrics.app** into **Applications**.
+2. Open it. macOS blocks it the first time. Go to **System Settings → Privacy & Security**, scroll down, and click **Open Anyway**.
+3. Check the menu bar for **NDI ○**. The app has no window and no Dock icon; that menu bar item is the whole app.
+4. To start it automatically: **System Settings → General → Login Items**, add Worship Lyrics.
+5. If OBS on this Mac sends an NDI source called Lyrics, quit OBS. Two sources with the same name clash.
+
+## 2. Set up ProPresenter (once)
+
+1. **Network:** Settings → Network → turn on **Enable Network** and set the port to **57807**.
+2. **Video input:** Settings → Inputs → Video Inputs → add an **NDI** input. Pick **<this Mac's name> (Lyrics)** and set **Alpha Type** to **Straight**. Name it "Lyrics NDI".
+3. **Prop:** make a prop called "Lyrics View". Add a full-screen **Video Input** object set to Lyrics NDI.
+4. **Look:** make a look called "Lyrics View". On the audience screens, turn the **Slide** layer off and **Props** on.
+5. **Check:** turn on the Lyrics View prop. The menu bar item changes to **NDI ● 1**, meaning ProPresenter is receiving.
+
+If ProPresenter must use a different port, quit the app and start it from Terminal with that port:
+
+```bash
+open -a "Worship Lyrics" --args --url "http://localhost:8080/?port=NNNN"
+```
+
+## 3. Prepare songs
+
+Most songs work as they are. The lyrics follow the arrangement selected in ProPresenter.
+
+- **Title and blank slides:** name the group or slide label **Title** or **Blank** and it stays out of the lyrics. Empty and disabled slides are skipped too.
+- **A different look for one song (optional):** add the line `look: tunnel`, `look: space` or `look: column` to any slide's notes. A saved preset name works too, for example `look: Christmas`. Songs without the line use the main look. More in [Per-song looks](#per-song-looks-from-slide-notes).
+
+## 4. Each service
+
+1. Open ProPresenter and Worship Lyrics, in either order.
+2. Turn on the **Lyrics View** prop and switch to the **Lyrics View** look.
+3. Run slides as normal. The lyrics scroll to each new slide, including jumps back to a chorus. Clearing the slide fades them out.
+
+## 5. Change the design
+
+Every design setting is on one settings page, with a live preview. Changes reach the screens as you make them, so there are no files to edit.
+
+**To open it:** click **NDI** in the menu bar → **Open Settings Page**. From another computer on the same network, go to `http://<this Mac's IP>:8080/settings.html`.
+
+| To change… | Use this section |
+|---|---|
+| Overall style: scrolling column, 3D space or zoom tunnel | **Style** |
+| Font, size, weight, ALL CAPS, alignment | **Text** |
+| Where the current line sits, side margins, line width | **Spacing & position** |
+| Text color, background (transparent or a solid color) | **Colors** |
+| Shadow behind the text | **Drop shadow** |
+| How sung and upcoming lines look: how many show, fade, blur | **Previous slides**, **Upcoming slides** |
+| What the screen does on a blank slide | **Blank slides** |
+| How fast it scrolls to the next slide | **Motion** |
+| Depth, swing and twist of the 3D styles | **3D space**, **Zoom tunnel**, **Camera** |
+
+Buttons at the top:
+
+- **Undo / Redo** (⌘Z / ⇧⌘Z): step back through changes.
+- **Save as…** keeps the current design under a name, and **Load** brings it back. That name also works in a song's notes (`look: <name>`, see step 3).
+- **Revert** throws away changes not yet applied. **All defaults** resets everything.
+- **Live** is on by default, so changes go straight to the screens. Turn it off to try things in the preview only, then click **Apply to output**.
+
+Hover over any setting, or its **?**, to see what it does. Fonts must be installed on this Mac. Keep the background **Transparent** so the lyrics sit over ProPresenter's own background. The app keeps your design in `~/Library/Application Support/Worship Lyrics/settings.json`.
+
+## If something's wrong
+
+| Problem | Fix |
+|---|---|
+| No "(Lyrics)" source to pick in ProPresenter | Check that **NDI ○** is in the menu bar. If its menu says the name is in use, quit OBS. |
+| The feed shows but no lyrics appear | Check Enable Network is on with port 57807. Then menu bar → **Reload Lyrics Page**. |
+| Menu bar stays at **NDI ○** | ProPresenter isn't using the feed. Check the video input and that the prop is on. |
+| A title slide shows up as lyrics | Name its group or label **Title**. |
+
+## NDI
+
+The app includes the NDI® runtime, which is redistributed under its own license (`libndi_licenses.txt` inside the app). NDI® is a registered trademark of Vizrt NDI AB.
+
+---
+
+# For developers
+
+Everything below is for running from source, building the app, or changing the code.
+
+## Making a release
+
+1. Build the app (see [NDI sender app](#ndi-sender-app-no-obs)): `cd ndi-sender && npm install && npm run build`.
+2. Rename `ndi-sender/dist/Worship Lyrics-arm64.zip` to `Worship-Lyrics-arm64.zip` (GitHub turns spaces in file names into dots).
+3. Create a release on GitHub and attach the zip and `docs/Worship Lyrics Setup Guide.pdf`.
+
+The build copies the repo's `settings.json`, if there is one, into the app as its starting design. Delete or move it before building to ship the defaults from `config.js` instead.
 
 ## Files
 
