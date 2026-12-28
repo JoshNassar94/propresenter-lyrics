@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Lyrics Look Settings</title>
 <script src="config.js"></script>
+<script src="settings-fr.js"></script>
 <style>
   :root {
     --bg: #111214; --panel: #1a1b1f; --line: #2a2c31; --text: #e8e8ea; --muted: #8b8d94;
@@ -94,9 +95,10 @@
     <button id="deletePreset" class="danger" title="Delete the chosen preset">Delete</button>
   </div>
   <div class="spacer"></div>
-  <button id="undo" title="Undo (⌘Z)" disabled>↶ Undo</button>
-  <button id="redo" title="Redo (⇧⌘Z)" disabled>↷ Redo</button>
+  <button id="undo" disabled>↶ Undo</button>
+  <button id="redo" disabled>↷ Redo</button>
   <span id="state">Loading…</span>
+  <label style="color:var(--muted)">Language <select id="lang"><option value="fr" lang="fr">Français</option><option value="en" lang="en">English</option></select></label>
   <label class="live" id="liveBox" title="On: every change goes straight to OBS/NDI/ProPresenter. Off: changes stay in the preview until you click Apply.">
     <input type="checkbox" id="live"> Live</label>
   <button id="revert" title="Throw away changes that haven't been applied">Revert</button>
@@ -127,6 +129,38 @@
 
 <script>
 'use strict';
+
+/* ---------------------------------------------------------------- language */
+
+// ?lang= (the app adds its own language), else the last choice made here, else the browser's language.
+const LANG = [new URLSearchParams(location.search).get('lang'), localStorage.getItem('lyricsLang'), navigator.language.slice(0, 2)].find((l) => l === 'fr' || l === 'en') || 'en';
+const missing = new Set();   // for checking settings-fr.js after a change: missing texts, from the console
+function t(text, ...values) {
+  let out = text;
+  if (LANG === 'fr') { if (text in window.LYRICS_FR) out = window.LYRICS_FR[text]; else if (/[a-z]{3}/i.test(text)) missing.add(text); }
+  return out.replace(/\{(\d)\}/g, (_, i) => values[i]);
+}
+const MAC = /Mac/.test(navigator.platform);
+const UNDO_KEYS = MAC ? '⌘Z' : 'Ctrl+Z', REDO_KEYS = MAC ? '⇧⌘Z' : 'Ctrl+Y';
+
+// the page's fixed texts (everything above this script); the controls translate theirs as they are built
+document.documentElement.lang = LANG;
+document.title = t(document.title);
+{
+  const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  while (walk.nextNode()) {
+    const n = walk.currentNode, text = n.data.replace(/\s+/g, ' ').trim();
+    if (text && !n.parentElement.closest('script, option[lang]')) n.data = n.data.match(/^\s*/)[0] + t(text) + n.data.match(/\s*$/)[0];
+  }
+  for (const e of document.querySelectorAll('[title]')) e.title = t(e.title);
+}
+document.querySelector('#undo').title = t('Undo ({0})', UNDO_KEYS);
+document.querySelector('#redo').title = t('Redo ({0})', REDO_KEYS);
+document.querySelector('#lang').value = LANG;
+document.querySelector('#lang').addEventListener('change', (e) => {
+  localStorage.setItem('lyricsLang', e.target.value);
+  location.search = '?lang=' + e.target.value;
+});
 
 const DEFAULTS = Object.assign({}, window.LYRICS_CONFIG);
 const $ = (s) => document.querySelector(s);
@@ -191,21 +225,22 @@ const SIDE_KEYS = {
 };
 function sideControls(side, name, where, further) {
   const k = SIDE_KEYS[side];
-  const extra = side === 'below' ? ' Also used while a blank or title slide is showing.' : '';
+  const extra = side === 'below' ? ' ' + t('Also used while a blank or title slide is showing.') : '';
+  name = t(name); where = t(where); further = t(further);
   return [
     { key: k.count, label: 'Slides shown', type: 'range', min: 0, max: 20, step: 1,
-      tip: `How many slides ${where} stay visible. The rest are hidden.` },
-    { key: k.color, label: 'Color', type: 'color', tip: `Text color of the slides ${where}.` + extra },
+      tip: t('How many slides {0} stay visible. The rest are hidden.', where) },
+    { key: k.color, label: 'Color', type: 'color', tip: t('Text color of the slides {0}.', where) + extra },
     { key: k.opacity, label: 'Brightness', type: 'range', min: 0, max: 1, step: 0.01, pct: true,
-      tip: `Brightness of the nearest ${name.toLowerCase()} slide (100% = as bright as the current slide).` + extra },
+      tip: t('Brightness of the nearest {0} slide (100% = as bright as the current slide).', name) + extra },
     { key: k.fade, label: 'Extra fade per slide', type: 'range', min: 0, max: 1, step: 0.01, pct: true,
-      tip: `Each slide ${further} is this much dimmer than the one before it. 0% = all equally bright.` },
+      tip: t('Each slide {0} is this much dimmer than the one before it. 0% = all equally bright.', further) },
     { key: k.min, label: 'Minimum brightness', type: 'range', min: 0, max: 1, step: 0.01, pct: true,
-      tip: `However far away, slides ${where} never get dimmer than this.` },
+      tip: t('However far away, slides {0} never get dimmer than this.', where) },
     { key: k.blur, label: 'Blur', type: 'range', min: 0, max: 30, step: 0.1, suffix: 'px',
-      tip: `Softens the nearest slide; slides ${further} get a little softer each (up to 3×).` },
+      tip: t('Softens the nearest slide; slides {0} get a little softer each (up to 3×).', further) },
     { key: k.scale, label: 'Size', type: 'range', min: 0.3, max: 1.5, step: 0.005, pct: true,
-      tip: `Size of these slides compared with the current slide. A little smaller makes the current slide stand out.` },
+      tip: 'Size of these slides compared with the current slide. A little smaller makes the current slide stand out.' },
   ];
 }
 
@@ -262,8 +297,8 @@ const SECTIONS = [
   ['Drop shadow', true, [
     { key: 'textShadow', type: 'shadow' },
   ]],
-  ['Previous slides', true, sideControls('above', 'Previous', 'already sung, above the current one', 'further up'), { copy: 'below' }],
-  ['Upcoming slides', true, sideControls('below', 'Upcoming', 'still to come, below the current one', 'further down'), { copy: 'above' }],
+  ['Previous slides', true, sideControls('above', 'previous', 'already sung, above the current one', 'further up'), { copy: 'below' }],
+  ['Upcoming slides', true, sideControls('below', 'upcoming', 'still to come, below the current one', 'further down'), { copy: 'above' }],
   ['Blank slides', true, [
     { key: 'blankSlides', label: 'Blank slides', type: 'select', options: [['hide', 'Hide them'], ['space', 'Leave a space']],
       tip: 'What to do with slides that have no words. Hide: they are skipped and the screen dims while one is live. Leave a space: they become an empty gap in the scroll, so the sung lines move up and the current spot is empty.' },
@@ -275,6 +310,14 @@ const SECTIONS = [
       tip: 'How long the column takes to glide to the new slide. Lower is snappier.' },
   ]],
 ];
+// Translate the texts above in one place. (sideControls fills its own tips in, so those are done already.)
+if (LANG === 'fr') for (const [, , controls] of SECTIONS) for (const c of controls) {
+  if (c.label) c.label = t(c.label);
+  if (c.tip && !Object.values(SIDE_KEYS).some((k) => Object.values(k).includes(c.key) && !(c.tip in window.LYRICS_FR))) c.tip = t(c.tip);
+  if (c.suffix) c.suffix = t(c.suffix);
+  if (c.options) c.options = c.options.map(([v, text]) => [v, t(text)]);
+}
+if (LANG === 'fr') for (const f of FONTS) if (f[1] in window.LYRICS_FR) f[1] = t(f[1]);
 function pct(v) { return Math.round(v * 100) + '%'; }
 const KEYS = SECTIONS.flatMap(([, , cs]) => cs.map((c) => c.key));
 
@@ -330,33 +373,36 @@ function setMany(values, why) {
   remember(null); history.lastKey = null;
   draft = next;
   refresh(true);
-  if (why) setState(why + (live ? '' : ': click Apply to use it'), live ? 'saved' : 'dirty');
+  if (why) setState(live ? why : t('{0}: click Apply to use it', why), live ? 'saved' : 'dirty');
 }
+
+const liveWarning = () => (live ? '\n\n' + t('Live is on, so the screens change right away.') : '');
 
 function buildControls() {
   const root = $('#controls');
-  for (const [title, open, controls, opts = {}] of SECTIONS) {
+  for (const [name, open, controls, opts = {}] of SECTIONS) {
+    const title = t(name);
     const rows = el('div', { className: 'rows' });
     for (const c of controls) rows.append(buildControl(c));
-    const reset = el('button', { type: 'button', className: 'sec-reset', textContent: 'Defaults', title: `Put the ${title} settings back to their defaults` });
+    const reset = el('button', { type: 'button', className: 'sec-reset', textContent: t('Defaults'), title: t('Put the “{0}” settings back to their defaults', title) });
     reset.addEventListener('click', (e) => {
       e.preventDefault(); e.stopPropagation();   // don't open/close the section
       const keys = controls.map((c) => c.key);
-      if (keys.every((k) => draft[k] === DEFAULTS[k])) return setState(`${title} is already at defaults`);
-      if (!confirm(`Reset the “${title}” settings to their defaults?` + (live ? '\n\nLive is on, so the screens change right away.' : ''))) return;
-      setMany(Object.fromEntries(keys.map((k) => [k, DEFAULTS[k]])), 'Reset ' + title);
+      if (keys.every((k) => draft[k] === DEFAULTS[k])) return setState(t('“{0}” is already at defaults', title));
+      if (!confirm(t('Reset the “{0}” settings to their defaults?', title) + liveWarning())) return;
+      setMany(Object.fromEntries(keys.map((k) => [k, DEFAULTS[k]])), t('Reset “{0}”', title));
     });
     const head = el('summary', {}, el('span', { className: 'sec-title', textContent: title }));
     if (opts.copy) {
       const from = opts.copy, to = from === 'above' ? 'below' : 'above';
-      const fromName = from === 'above' ? 'Previous' : 'Upcoming';
-      const copy = el('button', { type: 'button', className: 'sec-reset', textContent: `Copy from ${fromName.toLowerCase()}`,
-        title: `Make every ${title} setting match the ${fromName} slides settings` });
+      const fromName = t(from === 'above' ? 'Previous slides' : 'Upcoming slides');
+      const copy = el('button', { type: 'button', className: 'sec-reset', textContent: t(from === 'above' ? 'Copy from previous' : 'Copy from upcoming'),
+        title: t('Make every “{0}” setting match “{1}”', title, fromName) });
       copy.addEventListener('click', (e) => {
         e.preventDefault(); e.stopPropagation();
         const values = Object.fromEntries(Object.keys(SIDE_KEYS[to]).map((n) => [SIDE_KEYS[to][n], draft[SIDE_KEYS[from][n]]]));
-        if (Object.entries(values).every(([k, v]) => draft[k] === v)) return setState(`${title} already match`);
-        setMany(values, `Copied ${fromName} settings to ${title} (⌘Z to undo)`);
+        if (Object.entries(values).every(([k, v]) => draft[k] === v)) return setState(t('“{0}” already match', title));
+        setMany(values, t('Copied “{1}” to “{0}” ({2} to undo)', title, fromName, UNDO_KEYS));
       });
       head.append(copy);
     }
@@ -410,16 +456,16 @@ function buildControl(c) {
       if (v !== 'transparent') color.value = toHex(v);
     });
     return el('div', { className: 'row wide' }, label, el('div', { className: 'inline' }, color,
-      transparent, el('label', { htmlFor: id + '-t', textContent: 'Transparent (keying)' })));
+      transparent, el('label', { htmlFor: id + '-t', textContent: t('Transparent (keying)') })));
   }
 
   if (c.type === 'font') {
     const sel = el('select', { id });
-    const custom = el('input', { type: 'text', placeholder: 'Font name, e.g. "Bebas Neue"', style: 'margin-top:6px; display:none' });
-    const localBtn = el('button', { type: 'button', textContent: 'List fonts on this computer', style: 'margin-top:6px' });
+    const custom = el('input', { type: 'text', placeholder: t('Font name, e.g. "Bebas Neue"'), style: 'margin-top:6px; display:none' });
+    const localBtn = el('button', { type: 'button', textContent: t('List fonts on this computer'), style: 'margin-top:6px' });
     const fill = (list) => {
       sel.textContent = '';
-      sel.append(...list.map(([v, t]) => el('option', { value: v, textContent: t })), el('option', { value: '__custom', textContent: 'Other…' }));
+      sel.append(...list.map(([v, t]) => el('option', { value: v, textContent: t })), el('option', { value: '__custom', textContent: t('Other…') }));
     };
     fill(FONTS);
     const syncCustom = () => { custom.style.display = sel.value === '__custom' ? '' : 'none'; };
@@ -437,8 +483,8 @@ function buildControl(c) {
         const families = [...new Set(fonts.map((f) => f.family))].sort((a, b) => a.localeCompare(b));
         fill([...FONTS, ...families.map((f) => [cssFamily(f), f])]);
         setters.forEach((s) => s());
-        localBtn.textContent = families.length + ' fonts listed';
-      } catch (e) { localBtn.textContent = 'Not allowed: ' + e.message; }
+        localBtn.textContent = t('{0} fonts listed', families.length);
+      } catch (e) { localBtn.textContent = t('Not allowed: {0}', e.message); }
     });
     setters.push(() => {
       const v = draft[c.key];
@@ -454,6 +500,7 @@ function buildControl(c) {
     const push = () => change(c.key, shadowString(p));
     const on = el('input', { type: 'checkbox', id: 'sh-on' });
     const range = (k, lbl, opts, tip) => {
+      lbl = t(lbl); tip = t(tip);
       const f = sliderField(Object.assign({ id: 'sh-' + k }, opts), (n) => { p[k] = n; push(); });
       return { row: el('div', { className: 'row' }, el('label', { htmlFor: 'sh-' + k, textContent: lbl, title: tip }, el('span', { className: 'help', textContent: '?', title: tip })), f.slider, f.box),
         sync: () => { f.sync(p[k]); f.disable(!p.on); } };
@@ -472,10 +519,11 @@ function buildControl(c) {
       on.checked = p.on; color.value = p.color; color.disabled = !p.on;
       parts.forEach((x) => x.sync());
     });
+    const shadowTip = t('A shadow behind the text keeps it readable over bright video.');
     const wrap = el('div', { className: 'rows', style: 'padding:0' },
-      el('div', { className: 'row wide' }, el('label', { htmlFor: 'sh-on', textContent: 'Shadow', title: 'A shadow behind the text keeps it readable over bright video.' }, el('span', { className: 'help', textContent: '?', title: 'A shadow behind the text keeps it readable over bright video.' })), el('div', { className: 'inline' }, on, el('span', { textContent: 'On' }))),
+      el('div', { className: 'row wide' }, el('label', { htmlFor: 'sh-on', textContent: t('Shadow'), title: shadowTip }, el('span', { className: 'help', textContent: '?', title: shadowTip })), el('div', { className: 'inline' }, on, el('span', { textContent: t('On') }))),
       ...parts.map((x) => x.row),
-      el('div', { className: 'row wide' }, el('label', { htmlFor: 'sh-color', textContent: 'Color' }), el('div', { className: 'inline' }, color)));
+      el('div', { className: 'row wide' }, el('label', { htmlFor: 'sh-color', textContent: t('Color') }), el('div', { className: 'inline' }, color)));
     return wrap;
   }
 }
@@ -531,17 +579,17 @@ function refresh(syncControls) {
   $('#undo').disabled = !history.past.length;
   $('#redo').disabled = !history.future.length;
   sendPreview();
-  if (live) { if (!same(draft, saved)) scheduleLive(); else setState('Live: screens up to date', 'saved'); return; }
+  if (live) { if (!same(draft, saved)) scheduleLive(); else setState(t('Live: screens up to date'), 'saved'); return; }
   const dirty = !same(draft, saved);
   $('#apply').disabled = !dirty;
-  setState(dirty ? 'Not applied yet' : 'Screens up to date', dirty ? 'dirty' : 'saved');
+  setState(t(dirty ? 'Not applied yet' : 'Screens up to date'), dirty ? 'dirty' : 'saved');
 }
 
 /* Live mode: send the draft to the server shortly after each change (one request in flight at a time). */
 let live = localStorage.getItem('lyricsLive') !== '0';
 let liveTimer = null, liveBusy = false, livePending = false;
 function scheduleLive() {
-  setState('Live: updating…', 'dirty');
+  setState(t('Live: updating…'), 'dirty');
   clearTimeout(liveTimer);
   liveTimer = setTimeout(pushLive, 60);
 }
@@ -549,8 +597,8 @@ async function pushLive() {
   if (liveBusy) { livePending = true; return; }
   liveBusy = true;
   const sent = Object.assign({}, draft);
-  try { await save(presets, sent); setState('Live: screens up to date', 'saved'); }
-  catch (e) { setState('Live update failed: ' + e.message, 'error'); }
+  try { await save(presets, sent); setState(t('Live: screens up to date'), 'saved'); }
+  catch (e) { setState(t('Live update failed: {0}', e.message), 'error'); }
   liveBusy = false;
   // only send again if the editor changed while this request was out (never loop on a value the server refused)
   if (livePending && live && !same(draft, sent)) { livePending = false; pushLive(); }
@@ -590,7 +638,7 @@ async function load() {
   } catch (e) {
     saved = full({}); draft = Object.assign({}, saved);
     refresh(true);
-    setState('Can’t reach the server (start serve.mjs)', 'error');
+    setState(t('Can’t reach the server (open Worship Lyrics)'), 'error');
   }
 }
 
@@ -603,7 +651,7 @@ async function save(nextPresets = presets, nextLook = saved) {
 function fillPresets() {
   const sel = $('#presetSel'), keep = sel.value;
   sel.textContent = '';
-  sel.append(el('option', { value: '', textContent: Object.keys(presets).length ? 'Choose…' : 'No presets yet' }),
+  sel.append(el('option', { value: '', textContent: t(Object.keys(presets).length ? 'Choose…' : 'No presets yet') }),
     ...Object.keys(presets).sort().map((n) => el('option', { value: n, textContent: n })));
   if (keep in presets) sel.value = keep;
 }
@@ -612,15 +660,15 @@ function fillPresets() {
 
 $('#apply').addEventListener('click', async () => {
   $('#apply').disabled = true;
-  setState('Applying…');
-  try { await save(presets, draft); refresh(); setState('Applied to output', 'saved'); }
-  catch (e) { setState('Save failed: ' + e.message, 'error'); $('#apply').disabled = false; }
+  setState(t('Applying…'));
+  try { await save(presets, draft); refresh(); setState(t('Applied to output'), 'saved'); }
+  catch (e) { setState(t('Save failed: {0}', e.message), 'error'); $('#apply').disabled = false; }
 });
-$('#revert').addEventListener('click', () => setMany(saved, 'Reverted'));
+$('#revert').addEventListener('click', () => setMany(saved, t('Reverted')));
 $('#defaults').addEventListener('click', () => {
-  if (same(draft, full({}))) return setState('Already at defaults');
-  if (!confirm('Reset ALL settings to their defaults?' + (live ? '\n\nLive is on, so the screens change right away.' : ''))) return;
-  setMany(full({}), 'Reset everything');
+  if (same(draft, full({}))) return setState(t('Already at defaults'));
+  if (!confirm(t('Reset ALL settings to their defaults?') + liveWarning())) return;
+  setMany(full({}), t('Reset everything'));
 });
 $('#undo').addEventListener('click', undo);
 $('#redo').addEventListener('click', redo);
@@ -636,21 +684,21 @@ document.addEventListener('keydown', (e) => {
 $('#loadPreset').addEventListener('click', () => {
   const n = $('#presetSel').value;
   if (!n) return;
-  setMany(full(presets[n]), `Loaded “${n}”`);
+  setMany(full(presets[n]), t('Loaded “{0}”', n));
 });
 $('#savePreset').addEventListener('click', async () => {
-  const n = (prompt('Preset name:', $('#presetSel').value || '') || '').trim().slice(0, 60);
+  const n = (prompt(t('Preset name:'), $('#presetSel').value || '') || '').trim().slice(0, 60);
   if (!n) return;
-  if (presets[n] && !confirm(`Replace the preset “${n}”?`)) return;
-  try { await save(Object.assign({}, presets, { [n]: Object.assign({}, draft) })); $('#presetSel').value = n; refresh(); setState(`Saved preset “${n}”`, 'saved'); }
-  catch (e) { setState('Save failed: ' + e.message, 'error'); }
+  if (presets[n] && !confirm(t('Replace the preset “{0}”?', n))) return;
+  try { await save(Object.assign({}, presets, { [n]: Object.assign({}, draft) })); $('#presetSel').value = n; refresh(); setState(t('Saved preset “{0}”', n), 'saved'); }
+  catch (e) { setState(t('Save failed: {0}', e.message), 'error'); }
 });
 $('#deletePreset').addEventListener('click', async () => {
   const n = $('#presetSel').value;
-  if (!n || !confirm(`Delete the preset “${n}”?`)) return;
+  if (!n || !confirm(t('Delete the preset “{0}”?', n))) return;
   const next = Object.assign({}, presets); delete next[n];
-  try { await save(next); refresh(); setState(`Deleted “${n}”`); }
-  catch (e) { setState('Delete failed: ' + e.message, 'error'); }
+  try { await save(next); refresh(); setState(t('Deleted “{0}”', n)); }
+  catch (e) { setState(t('Delete failed: {0}', e.message), 'error'); }
 });
 
 /* ---------------------------------------------------------------- preview */

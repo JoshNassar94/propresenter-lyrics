@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'self'">
+<title>Worship Lyrics</title>
+<style>
+  :root { --bg: #16181c; --card: #1f2227; --line: #31353d; --text: #eceef1; --muted: #a3a9b4; --ok: #3cc46d; --wait: #8a93a3; --bad: #f08a3c; --accent: #2f6fe0; color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 20px; background: var(--bg); color: var(--text); font: 14px/1.45 "Segoe UI", system-ui, sans-serif; user-select: none; }
+  section { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; margin-bottom: 12px; }
+  h2 { font-size: 13px; font-weight: 600; color: var(--muted); margin: 0 0 6px; }
+  .status { display: grid; grid-template-columns: 12px 1fr; gap: 0 10px; align-items: baseline; min-height: 42px; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--wait); }
+  .ok .dot { background: var(--ok); } .bad .dot { background: var(--bad); }
+  .status b { font-weight: 600; font-size: 15px; }
+  .status p { grid-column: 2; margin: 2px 0 0; color: var(--muted); user-select: text; overflow-wrap: anywhere; }
+  label { display: flex; align-items: center; gap: 8px; padding: 4px 0; }
+  input[type=radio], input[type=checkbox] { accent-color: var(--accent); margin: 0; width: 16px; height: 16px; }
+  #address { display: grid; grid-template-columns: 1fr 100px auto; gap: 8px; align-items: end; margin: 6px 0 0 24px; }
+  #address label { flex-direction: column; align-items: stretch; gap: 3px; padding: 0; color: var(--muted); font-size: 12px; }
+  #address input { font: inherit; font-size: 14px; color: var(--text); background: #15171a; border: 1px solid #454b56; border-radius: 5px; padding: 6px 8px; min-width: 0; width: 100%; }
+  .note { color: var(--muted); font-size: 12.5px; margin: 0; }
+  #startupNote { margin-left: 24px; }
+  #error { color: var(--bad); margin: 6px 0 0 24px; }
+  .language { margin-top: 10px; color: var(--muted); font-size: 12.5px; }
+  select { font: inherit; color: var(--text); background: #2b2f37; border: 1px solid #454b56; border-radius: 5px; padding: 3px 6px; }
+  button { font: inherit; color: var(--text); background: #2b2f37; border: 1px solid #454b56; border-radius: 5px; padding: 6px 14px; cursor: pointer; }
+  button:hover { background: #363b45; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.primary:hover { filter: brightness(1.1); }
+  :focus-visible { outline: 2px solid #8db4ff; outline-offset: 2px; }
+  footer { display: flex; gap: 8px; margin: 16px 0 12px; }
+  footer .gap { flex: 1; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<section>
+  <h2 data-t="ppTitle"></h2>
+  <div class="status" id="pp"><span class="dot"></span><b></b><p></p></div>
+</section>
+<section>
+  <h2 data-t="ndiTitle"></h2>
+  <div class="status" id="ndi"><span class="dot"></span><b></b><p></p></div>
+</section>
+<section id="connection">
+  <h2 data-t="connection"></h2>
+  <label><input type="radio" name="mode" value="auto"> <span data-t="auto"></span></label>
+  <label><input type="radio" name="mode" value="manual"> <span data-t="manual"></span></label>
+  <form id="address" hidden>
+    <label><span data-t="host"></span><input id="host" spellcheck="false" autocomplete="off"></label>
+    <label><span data-t="port"></span><input id="port" inputmode="numeric" autocomplete="off"></label>
+    <button data-t="save"></button>
+  </form>
+  <p id="error" role="alert" hidden></p>
+</section>
+<section id="startupBox">
+  <label><input type="checkbox" id="startup"> <span data-t="startup"></span></label>
+  <p class="note" id="startupNote" data-t="startupNote"></p>
+</section>
+<footer>
+  <button class="primary" id="look" data-t="look"></button>
+  <button id="reload" data-t="reload"></button>
+  <span class="gap"></span>
+  <button id="quit" data-t="quit"></button>
+</footer>
+<p class="note" data-t="closeNote"></p>
+<label class="language"><span data-t="language"></span> <select id="language"><option value="fr" lang="fr">Français</option><option value="en" lang="en">English</option></select></label>
+<script src="panel.js"></script>
+</body>
+</html>

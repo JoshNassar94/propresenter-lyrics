@@ -4,6 +4,7 @@
 //   npm run build              -> for this Mac's processor
 //   npm run build -- x64       -> for Intel Macs
 //   npm run build -- universal -> for both (twice the size)
+//   npm run build -- win       -> the Windows app and its installer (see build-win.js)
 //
 // Inside the app:
 //   site/      the lyrics page and serve.mjs, copied from the repo
@@ -16,7 +17,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const repo = path.resolve(__dirname, '..');
-const SITE_FILES = ['index.html', 'settings.html', 'config.js', 'mock-data.js', 'serve.mjs'];
+const SITE_FILES = ['index.html', 'settings.html', 'settings-fr.js', 'config.js', 'mock-data.js', 'serve.mjs', 'fonts', 'LICENSE'];
 const NDI_LIB = process.env.NDI_LIB || '/usr/local/lib/libndi.dylib';
 const arch = process.argv[2] || process.arch;
 
@@ -25,7 +26,7 @@ const vendor = path.join(__dirname, 'vendor');
 
 function stage() {
   for (const d of [site, vendor]) { fs.rmSync(d, { recursive: true, force: true }); fs.mkdirSync(d); }
-  for (const f of SITE_FILES) fs.copyFileSync(path.join(repo, f), path.join(site, f));
+  for (const f of SITE_FILES) fs.cpSync(path.join(repo, f), path.join(site, f), { recursive: true });
   if (fs.existsSync(path.join(repo, 'settings.json'))) fs.copyFileSync(path.join(repo, 'settings.json'), path.join(site, 'settings.seed.json'));
   if (!fs.existsSync(NDI_LIB)) throw new Error(`NDI runtime not found at ${NDI_LIB}. Install NDI Tools, or set NDI_LIB.`);
   fs.copyFileSync(fs.realpathSync(NDI_LIB), path.join(vendor, 'libndi.dylib'));
@@ -34,6 +35,7 @@ function stage() {
 }
 
 (async () => {
+  if (arch === 'win' || process.platform === 'win32') return require('./build-win')(repo, SITE_FILES);
   stage();
   try {
     const [out] = await packager({
@@ -46,7 +48,7 @@ function stage() {
       out: path.join(__dirname, 'dist'),
       overwrite: true,
       asar: false,                                   // koffi and libndi load from real files
-      ignore: [/^\/dist($|\/)/, /^\/tools($|\/)/, /^\/build\.js$/],
+      ignore: [/^\/dist($|\/)/, /^\/tools($|\/)/, /^\/build(-win)?\.js$/, /^\/installer\.nsi$/],
       extendInfo: {
         LSUIElement: true,                           // menu-bar app: no Dock icon
         NSAppSleepDisabled: true,                    // never App Nap: it's a live video source

@@ -1,26 +1,13 @@
-// Minimal NDI sender, calling the NDI runtime (libndi.dylib) directly through koffi.
-// No native module to compile, so it keeps working across Electron upgrades.
+// Minimal NDI sender, calling the NDI runtime (libndi.dylib, or Processing.NDI.Lib.x64.dll on
+// Windows) directly through koffi. No native module to compile, so it keeps working across Electron upgrades.
 //
 // Only the handful of NDI calls we need: create a sender, send BGRA video frames, count receivers.
 
 const koffi = require('koffi');
-const fs = require('node:fs');
-const path = require('node:path');
+const { findNdiLib } = require('./ndi-lib');
 
-const LIB_PATHS = [
-  process.env.NDI_LIB,
-  path.join(__dirname, 'vendor', 'libndi.dylib'),                  // bundled into the built app
-  '/usr/local/lib/libndi.dylib',                                   // NDI Tools / NDI runtime
-  '/Library/NDI SDK for Apple/lib/macOS/libndi.dylib',              // NDI SDK
-  '/Applications/NDI Video Monitor.app/Contents/Frameworks/libndi.dylib',
-].filter(Boolean);
-
-function loadNdi() {
-  for (const p of LIB_PATHS) if (fs.existsSync(p)) return { lib: koffi.load(p), path: p };
-  throw new Error('NDI runtime not found. Install NDI Tools (ndi.video/tools) or set NDI_LIB to libndi.dylib.\nLooked in:\n  ' + LIB_PATHS.join('\n  '));
-}
-
-const { lib, path: libPath } = loadNdi();
+const libPath = findNdiLib();
+const lib = koffi.load(libPath);
 
 const SendCreate = koffi.struct('NDIlib_send_create_t', {
   p_ndi_name: 'const char *',
@@ -78,17 +65,38 @@ const FOURCC_BGRA = fourcc('BGRA') >>> 0;
 const FRAME_FORMAT_PROGRESSIVE = 1;
 const TIMECODE_SYNTHESIZE = 9223372036854775807n; // INT64_MAX: let NDI fill in the timecode
 
-// Chromium hands us premultiplied alpha; NDI wants straight alpha. Accelerate's vImage
+// Chromium hands us premultiplied alpha; NDI wants straight alpha. On macOS, Accelerate's vImage
 // converts a 1080p frame in well under a millisecond.
-const accel = koffi.load('/System/Library/Frameworks/Accelerate.framework/Frameworks/vImage.framework/vImage');
-const VImageBuffer = koffi.struct('vImage_Buffer', { data: 'uint8_t *', height: 'size_t', width: 'size_t', rowBytes: 'size_t' });
-const vImageUnpremultiply = accel.func('long vImageUnpremultiplyData_RGBA8888(const vImage_Buffer *src, const vImage_Buffer *dest, uint32_t flags)');
-
-function unpremultiply(buf, width, height) {
-  const b = { data: buf, height, width, rowBytes: width * 4 };
-  const err = vImageUnpremultiply(b, b, 0);
-  if (err) throw new Error('vImageUnpremultiplyData_RGBA8888 failed: ' + err);
+function vImageUnpremultiply() {
+  const accel = koffi.load('/System/Library/Frameworks/Accelerate.framework/Frameworks/vImage.framework/vImage');
+  koffi.struct('vImage_Buffer', { data: 'uint8_t *', height: 'size_t', width: 'size_t', rowBytes: 'size_t' });
+  const convert = accel.func('long vImageUnpremultiplyData_RGBA8888(const vImage_Buffer *src, const vImage_Buffer *dest, uint32_t flags)');
+  return (buf, width, height) => {
+    const b = { data: buf, height, width, rowBytes: width * 4 };
+    const err = convert(b, b, 0);
+    if (err) throw new Error('vImageUnpremultiplyData_RGBA8888 failed: ' + err);
+  };
 }
+
+// Everywhere else, the same conversion in plain JavaScript: color = color * 255 / alpha, rounded.
+// Fully clear and fully opaque pixels (most of a lyrics frame) need no work; the rest look the
+// result up in a table with one 256-entry row per alpha value.
+function jsUnpremultiply() {
+  const table = new Uint8Array(256 * 256);
+  for (let a = 1; a < 256; a++) for (let c = 0; c < 256; c++) table[(a << 8) | c] = Math.min(255, Math.floor((c * 255 + (a >> 1)) / a));
+  return (buf, width, height) => {
+    const px = new Uint32Array(buf.buffer, buf.byteOffset, width * height);   // 0xAARRGGBB
+    for (let i = 0; i < px.length; i++) {
+      const p = px[i];
+      const a = p >>> 24;
+      if (a === 0 || a === 255) continue;
+      const row = a << 8;
+      px[i] = (a << 24) | (table[row | ((p >>> 16) & 255)] << 16) | (table[row | ((p >>> 8) & 255)] << 8) | table[row | (p & 255)];
+    }
+  };
+}
+
+const unpremultiply = process.platform === 'darwin' ? vImageUnpremultiply() : jsUnpremultiply();
 
 class NdiSender {
   // clockVideo: NDI paces the sends to the frame rate (each send blocks until the frame's slot).
