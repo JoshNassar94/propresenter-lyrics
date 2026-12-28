@@ -522,13 +522,29 @@ if (document.fonts) document.fonts.ready.then(() => layout(true));
 /** Called by either source. */
 const sink = {
   presentation(pres) {               // full presentation object, or null
-    if (!pres || !pres.groups) { pendingIndex = null; clearPresentation(); return; }
+    // Keep the last slide number: if the same song comes back, its number hasn't changed, so no new one
+    // would come and the song would restart on its first line.
+    if (!pres || !pres.groups) { clearPresentation(); return; }
     const mine = pendingUuid === pres.id?.uuid;
     renderPresentation(pres, mine ? pendingIndex : null, mine ? pendingLive : null);
+    if (wordsOnly) this.words(wordsOnly);
+  },
+  // ProPresenter gives no slide number although a slide is live: find the line by its words alone.
+  // Returns false when the song on screen doesn't have those words.
+  words(live) {
+    wordsOnly = live;
+    const text = cleanText(live.text);
+    if (text && !view.slides.some((s) => sameText(s.text, text))) return false;
+    if (!view.slides.length) return false;
+    const where = resolveLive(view.slides, view.flatIndex ?? 0, live, false);
+    pendingIndex = where.flat; pendingUuid = view.uuid; pendingLive = live;
+    goTo(where.flat, { hidden: where.hidden });
+    return true;
   },
   // ProPresenter's slide number + presentation uuid (null when cleared), and optionally the live
   // slide's words { text, next } so the right line is found even when an arrangement is in use
   index(flat, uuid, live) {
+    wordsOnly = null;
     if (flat == null) {
       if (C.onClear === 'fade') stage.classList.add('cleared');
       return;
@@ -539,7 +555,7 @@ const sink = {
     goTo(where.flat, { hidden: where.hidden });
   },
 };
-let pendingIndex = null, pendingUuid = null, pendingLive = null;
+let pendingIndex = null, pendingUuid = null, pendingLive = null, wordsOnly = null;
 let source;
 
 /* ----- ProPresenter 7 network API ----- */
@@ -634,7 +650,7 @@ class ProPresenter {
     this.lastFlat = pi ? Number(pi.index) : null;
     this.lastUuid = pi && pi.presentation_id ? pi.presentation_id.uuid : null;
     const seq = ++this.indexSeq;
-    if (!pi) { sink.index(null); return; }
+    if (!pi) { this.wordsKey = null; await this.followWords(seq); return; }
     // The slide number counts the selected arrangement; the live slide's words let us place it exactly.
     let live = null;
     try {
@@ -643,6 +659,22 @@ class ProPresenter {
     } catch { /* older ProPresenter: fall back to the number alone */ }
     if (seq !== this.indexSeq) return;   // a newer slide change arrived meanwhile
     sink.index(Number(pi.index), pi.presentation_id && pi.presentation_id.uuid, live);
+  }
+
+  /** No slide number: follow the live slide's words instead. Nothing live means ProPresenter was cleared. */
+  async followWords(seq = this.indexSeq) {
+    let cur = null, next = null;
+    try { ({ current: cur, next } = await this.get('/v1/status/slide') || {}); } catch { /* older ProPresenter */ }
+    if (seq !== this.indexSeq) return;   // a slide number arrived meanwhile
+    const live = cur && (cur.uuid || cur.text) ? { text: cur.text || '', next: (next && next.text) || '' } : null;
+    const key = live ? JSON.stringify([cur.uuid, live]) : 'cleared';
+    if (key === this.wordsKey) return;
+    this.wordsKey = key;
+    if (!live) { sink.index(null); return; }
+    if (!sink.words(live)) {             // another song: load it, then look again
+      const active = await this.get('/v1/presentation/active').catch(() => null);
+      if (seq === this.indexSeq) this.onActive(active);
+    }
   }
 
   onActive(data) {
@@ -680,6 +712,7 @@ class ProPresenter {
         const flat = pi ? Number(pi.index) : null;
         const uuid = pi && pi.presentation_id && pi.presentation_id.uuid;
         if ((flat !== this.lastFlat || uuid !== this.lastUuid) && !(this.indexAt > sent)) this.onIndex(idx);
+        else if (idx && !pi && this.lastFlat === null) await this.followWords();
         if (++tick % Math.max(1, Math.round(3000 / C.pollMs)) === 0) {  // pick up slide edits
           const sentA = performance.now();
           const active = await this.get('/v1/presentation/active');
@@ -725,6 +758,7 @@ class ProPresenter {
       const idx = await this.get('/v1/presentation/slide_index');   // throws on disconnect -> reconnect
       const key = JSON.stringify(idx);
       if (key !== lastIdx) { lastIdx = key; this.onIndex(idx); }
+      else if (idx && !idx.presentation_index) await this.followWords();
       if (++tick % Math.max(1, Math.round(3000 / C.pollMs)) === 0) {
         this.onActive(await this.get('/v1/presentation/active').catch(() => null)); // pick up edits
       }
