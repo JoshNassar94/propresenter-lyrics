@@ -94,7 +94,7 @@ Hover over any setting, or its **?**, to see what it does. Fonts must be install
 | No "(Lyrics)" source to pick in ProPresenter | Check that **NDI ○** is in the menu bar. If its menu says the name is in use, close the other app sending NDI as "Lyrics". |
 | The feed shows but no lyrics appear | Check Enable Network is on with port 57807. Then menu bar → **Reload Lyrics Page**. |
 | Menu bar stays at **NDI ○** | ProPresenter isn't using the feed. Check the video input and that the prop is on. |
-| ProPresenter was opened again and doesn't receive (grey icon on Windows) | Turn the **Lyrics View** prop off and on. If that doesn't help, choose the source again in Settings → Inputs. |
+| ProPresenter was opened again and doesn't receive (grey icon on Windows) | Wait a minute. If it still doesn't receive, choose the source again in Settings → Inputs → Video Inputs. |
 | Windows: the app isn't there after a restart | It starts without its window: look for its icon next to the clock, or behind **^**. Windows opens startup apps in turn, so it can take a few minutes. Opening it yourself is fine. |
 | A title slide shows up as lyrics | Name its group or label **Title**. |
 
