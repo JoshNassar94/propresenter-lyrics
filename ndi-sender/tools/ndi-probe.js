@@ -5,13 +5,14 @@
 
 const koffi = require('koffi');
 const fs = require('node:fs');
+const { findNdiLib } = require('../ndi-lib');
 
 const want = process.argv[2] || 'Worship Lyrics';
 const argv = (n, d) => { const i = process.argv.indexOf('--' + n); return i > -1 ? process.argv[i + 1] : d; };
 const seconds = Number(argv('seconds', 10));
 const savePath = argv('save', null);
 
-const lib = koffi.load(process.env.NDI_LIB || '/usr/local/lib/libndi.dylib');
+const lib = koffi.load(findNdiLib());
 const Source = koffi.struct('NDIlib_source_t', { p_ndi_name: 'const char *', p_url_address: 'const char *' });
 const FindCreate = koffi.struct('NDIlib_find_create_t', { show_local_sources: 'bool', p_groups: 'const char *', p_extra_ips: 'const char *' });
 const RecvCreate = koffi.struct('NDIlib_recv_create_v3_t', {

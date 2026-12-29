@@ -14,15 +14,24 @@ Worship Lyrics reads the live slide from ProPresenter and turns the song into a 
 
 ## What you need
 
-- A Mac with Apple Silicon (M1 or newer), running ProPresenter 7.9.1 or newer
-- `Worship-Lyrics-arm64.zip` from the [latest release](https://github.com/JoshNassar94/propresenter-lyrics/releases/latest)
+- A Mac with Apple Silicon (M1 or newer) or a 64-bit Windows PC, running ProPresenter 7.9.1 or newer
+- From the [latest release](https://github.com/JoshNassar94/propresenter-lyrics/releases/latest): `Worship-Lyrics-arm64.zip` for Mac, `Worship-Lyrics-Setup.exe` for Windows
 
 ## 1. Install the app (once)
 
 1. Double-click the zip to unzip it. Drag **Worship Lyrics.app** into **Applications**.
 2. Open it. macOS blocks it the first time. Go to **System Settings → Privacy & Security**, scroll down, and click **Open Anyway**.
-3. Check the menu bar for **NDI ○**. The app has no window and no Dock icon; that menu bar item is the whole app.
+3. Check the menu bar for **NDI ○**. The app has no Dock icon; that menu bar item is where you find it. **Open Worship Lyrics** in its menu shows whether ProPresenter is found.
 4. To start it automatically: **System Settings → General → Login Items**, add Worship Lyrics.
+
+### On Windows
+
+1. Install [NDI Tools](https://ndi.video/tools/) (free) if this PC doesn't have them.
+2. Run `Worship-Lyrics-Setup.exe`. It installs for your account only and needs no administrator password. The app isn't signed, so Windows may show a blue SmartScreen box: **More info → Run anyway**.
+3. Pick French or English. Worship Lyrics opens. Its window shows whether ProPresenter is found and whether it is receiving the lyrics. If the Windows firewall asks, allow it.
+4. Turn on **Start with Windows** if you want. Closing the window leaves the feed running next to the clock; **Quit** stops it.
+
+On Windows the app finds ProPresenter's port by itself. For ProPresenter on another computer, choose **Use this address**. Set the power mode to **Best performance** (Settings → System → Power) for smooth scrolling. Windows' **Installed apps** removes it; your design stays in `%APPDATA%\Worship Lyrics`, with `log.txt`.
 
 ## 2. Set up ProPresenter (once)
 
@@ -48,7 +57,7 @@ Most songs work as they are. The lyrics follow the arrangement selected in ProPr
 ## 4. Each service
 
 1. Open ProPresenter and Worship Lyrics, in either order.
-2. Turn on the **Lyrics View** prop and switch to the **Lyrics View** look.
+2. Turn on the **Lyrics View** prop and switch to the **Lyrics View** look. Check that ProPresenter is receiving: **NDI ● 1** in the menu bar on a Mac, a green icon next to the clock on Windows.
 3. Run slides as normal. The lyrics scroll to each new slide, including jumps back to a chorus. Clearing the slide fades them out.
 
 ## 5. Change the design
@@ -85,13 +94,15 @@ Hover over any setting, or its **?**, to see what it does. Fonts must be install
 | No "(Lyrics)" source to pick in ProPresenter | Check that **NDI ○** is in the menu bar. If its menu says the name is in use, close the other app sending NDI as "Lyrics". |
 | The feed shows but no lyrics appear | Check Enable Network is on with port 57807. Then menu bar → **Reload Lyrics Page**. |
 | Menu bar stays at **NDI ○** | ProPresenter isn't using the feed. Check the video input and that the prop is on. |
+| ProPresenter was opened again and doesn't receive (grey icon on Windows) | Wait a minute. If it still doesn't receive, choose the source again in Settings → Inputs → Video Inputs. |
+| Windows: the app isn't there after a restart | It starts without its window: look for its icon next to the clock, or behind **^**. Windows opens startup apps in turn, so it can take a few minutes. Opening it yourself is fine. |
 | A title slide shows up as lyrics | Name its group or label **Title**. |
 
 ## License
 
 Free to use, change and share under the [MIT License](LICENSE).
 
-The app includes the NDI® runtime, which is redistributed under its own license (`libndi_licenses.txt` inside the app) and isn't covered by the MIT License. NDI® is a registered trademark of Vizrt NDI AB.
+The Mac app includes the NDI® runtime, which is redistributed under its own license (`libndi_licenses.txt` inside the app) and isn't covered by the MIT License. NDI® is a registered trademark of Vizrt NDI AB.
 
 ---
 
@@ -107,6 +118,8 @@ Everything below is for running from source, building the app, or changing the c
 
 The build copies the repo's `settings.json`, if there is one, into the app as its starting design. Delete or move it before building to ship the defaults from `config.js` instead.
 
+For Windows: `npm run build -- win` makes `ndi-sender/dist/Worship-Lyrics-Setup.exe`. It works from Windows, macOS or Linux and needs [NSIS](https://nsis.sourceforge.io) for the installer (see `ndi-sender/build-win.js`).
+
 ## Files
 
 | File | What it is |
@@ -114,10 +127,12 @@ The build copies the repo's `settings.json`, if there is one, into the app as it
 | `index.html` | The whole app (one page, no build step) |
 | `config.js` | Settings: ProPresenter host and port, font, size, colors, fade, motion, which slides to hide |
 | `settings.html` | The look editor, with a live preview (served by `serve.mjs`) |
+| `settings-fr.js` | The French texts of `settings.html` |
 | `settings.json` | The look saved from `settings.html`. It's created on the first save and holds only the values that differ from `config.js` |
 | `mock-data.js` | Two sample songs (original test lyrics) for mock mode |
 | `serve.mjs` | Optional zero-dependency Node server. It serves the page and proxies ProPresenter's API, which avoids browser CORS blocks |
 | `tools/fake-propresenter.mjs` | A fake ProPresenter API for testing the real network path without ProPresenter |
+| `fonts/` | Inter, the default font (SIL Open Font License) |
 | `ndi-sender/` | Worship Lyrics.app: a menu-bar app that sends the page to ProPresenter as NDI (see [Building the app](#building-the-app)) |
 
 ## Quick start
@@ -259,6 +274,8 @@ While working on the code, `npm start` in `ndi-sender/` runs it without building
 
 The app sends `<MACHINE> (Lyrics)` at 1920×1080, 60 fps. If another source on the Mac already uses that name, it waits and takes over when that source stops. If nothing is running on port 8080, it starts its own lyrics server. When a `node serve.mjs` from the repo is already running on port 8080, the app uses that server and the repo's `settings.json`. Otherwise it keeps its look in `~/Library/Application Support/Worship Lyrics/settings.json`. Rebuild after changing the page or `config.js`.
 
+**On Windows** there is no text next to the clock, so an icon shows the state: grey when nobody is receiving, green while ProPresenter is receiving, and orange with a **!** when the NDI name is already in use. Point at it to see **NDI ● 1**. A click opens the window, a right click the menu. Windows 11 may put a new icon behind the **^** arrow: drag it next to the clock to keep it in view. The icons are in `ndi-sender/icons/`, drawn by `tools/make-tray-icons.js`.
+
 Options go after `npm start --`, for example `npm start -- --url "http://localhost:8080/?style=space" --fps 30`. For the built app, use `open "Worship Lyrics.app" --args --fps 30`:
 
 | Option | Default | What it does |
@@ -267,7 +284,7 @@ Options go after `npm start --`, for example `npm start -- --url "http://localho
 | `--name` | `Lyrics` | NDI source name. Use different names to run more than one sender |
 | `--width`, `--height` | `1920`, `1080` | Output size in pixels |
 | `--fps` | `60` | Frame rate |
-| `--capture` | `texture` | `texture` takes frames straight from the GPU. `bitmap` is a slower fallback |
+| `--capture` | `texture` | `texture` takes frames straight from the GPU (Mac and Windows). `bitmap` lets Chromium copy them into memory |
 | `--verbose` | off | Logs the frame rate every 2 seconds, plus the page's console |
 
 How it stays smooth: Chromium renders the page on the GPU and hands over each frame as a GPU texture. A separate thread sends each frame the moment it's ready, so the output follows the page's own frame clock. `node tools/ndi-probe.js "Lyrics"` in `ndi-sender/` measures the smoothness of any NDI source.
