@@ -57,7 +57,7 @@ Most songs work as they are. The lyrics follow the arrangement selected in ProPr
 ## 4. Each service
 
 1. Open ProPresenter and Worship Lyrics, in either order.
-2. Turn on the **Lyrics View** prop and switch to the **Lyrics View** look.
+2. Turn on the **Lyrics View** prop and switch to the **Lyrics View** look. Check that ProPresenter is receiving: **NDI ● 1** in the menu bar on a Mac, a green icon next to the clock on Windows.
 3. Run slides as normal. The lyrics scroll to each new slide, including jumps back to a chorus. Clearing the slide fades them out.
 
 ## 5. Change the design
@@ -94,6 +94,8 @@ Hover over any setting, or its **?**, to see what it does. Fonts must be install
 | No "(Lyrics)" source to pick in ProPresenter | Check that **NDI ○** is in the menu bar. If its menu says the name is in use, close the other app sending NDI as "Lyrics". |
 | The feed shows but no lyrics appear | Check Enable Network is on with port 57807. Then menu bar → **Reload Lyrics Page**. |
 | Menu bar stays at **NDI ○** | ProPresenter isn't using the feed. Check the video input and that the prop is on. |
+| ProPresenter was opened again and doesn't receive (grey icon on Windows) | Turn the **Lyrics View** prop off and on. If that doesn't help, choose the source again in Settings → Inputs. |
+| Windows: the app isn't there after a restart | It starts without its window: look for its icon next to the clock, or behind **^**. Windows opens startup apps in turn, so it can take a few minutes. Opening it yourself is fine. |
 | A title slide shows up as lyrics | Name its group or label **Title**. |
 
 ## License
