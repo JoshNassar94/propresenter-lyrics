@@ -43,13 +43,18 @@
   /* While a build runs, the pieces carry the brightness and the line itself stays at full opacity. */
   .line.building { transition-property: filter, transform, color; }
   .line .piece { display: inline-block; max-width: 100%; }
-  /* section note ("Bait 2") above the first slide of a section. It takes no room, so the words stay where they are. */
+  /* section note ("Bait 2") above the first slide of a section. It isn't part of the line's own height, so the
+     words stay centred. In the column it sits in the gap between slides, which only grows when the note needs more. */
   .line { position: relative; }
-  .line .note { position: absolute; left: 0; right: 0; bottom: 100%; white-space: nowrap; }
-  .line .note > span { font-size: calc(1em * var(--note-size, 0.4)); opacity: var(--note-o, 0.7); }
+  .line .note {
+    position: absolute; left: 0; right: 0; bottom: 100%; white-space: nowrap;
+    font-size: calc(1em * var(--note-size, 0.4)); padding-bottom: 0.3em;
+  }
+  .line .note > span { opacity: var(--note-o, 0.7); }
+  .line.noted { margin-top: calc(1em * var(--note-size, 0.4) * (var(--lh) + 0.4)); }   /* overlaps the gap above it (margins collapse) */
   /* title card: the first line is the title, the rest are credits */
   .line .card-title { display: block; font-size: calc(1em * var(--title-size, 1)); }
-  .line .card-credits { display: block; font-size: calc(1em * var(--credit-size, 0.5)); opacity: var(--credit-o, 0.75); margin-top: 0.5em; }
+  .line .card-credits { display: block; font-size: calc(1em * var(--credit-size, 0.5)); opacity: var(--credit-o, 0.75); margin-top: 0.5em; text-wrap: balance; }
   .line.spacer { height: var(--blank-h, 2em); }   /* a blank slide kept as empty space */
   .line.above { color: var(--above); }
   .line.below { color: var(--below); }
@@ -372,7 +377,7 @@ function sectionNote(group) {
 function addNote(el, note, pieces) {
   const box = document.createElement('span'), text = document.createElement('span');
   box.className = 'note'; text.textContent = note;
-  box.append(text); el.prepend(box);
+  box.append(text); el.prepend(box); el.classList.add('noted');
   if (pieces.length) { box.classList.add('piece'); pieces.unshift(box); }
 }
 
