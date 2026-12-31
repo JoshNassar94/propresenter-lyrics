@@ -599,6 +599,16 @@ function goTo(flatIndex, opts = {}) {
   layout(opts.instant, Math.abs(lineIndex - prev), fresh);
 }
 
+/** How much room each line takes (px), so 3D styles can keep tall slides apart. Title cards stand alone: null. */
+function lineSizes(lines) {
+  const row = parseFloat(getComputedStyle(lines[0].el).lineHeight) || 0, card = cardSlides();
+  return lines.map((ln) => {
+    if (ln.flat < card) return null;
+    const note = ln.el.querySelector('.note');
+    return { h: ln.el.offsetHeight, note: note ? note.offsetHeight : 0, row };
+  });
+}
+
 /** Position the column so the active line sits on the anchor, and style each line by distance.
     `fresh`: the lyrics are appearing (new song, or back after a clear), so build in from nothing. */
 function layout(instant, distance = 1, fresh = false) {
@@ -607,7 +617,7 @@ function layout(instant, distance = 1, fresh = false) {
   if (view.jump) { view.jump.fresh = view.jump.fresh || fresh; return; }   // landJump lays it out
   const active = lines[view.lineIndex] || lines[0];
   const style = currentStyle();
-  const world = style && LyricsEffects.places(style, lines.length, { vh, vw }, C);
+  const world = style && LyricsEffects.places(style, lines.length, { vh, vw, perspective: vh(C.spacePerspective) }, C, lineSizes(lines));
   if (style && !world) applyStyle();               // it just failed: back to the column's own CSS
   const here = world && (world.lines[view.lineIndex] || world.lines[0]);
 

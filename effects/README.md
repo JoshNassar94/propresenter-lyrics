@@ -76,6 +76,8 @@ LyricsEffects.register({
 
 The camera always ends up straight in front of the live line, so that line is centered and upright however it is placed. `info` holds `params`, `count` (how many lines) and `vw()` / `vh()`, which turn a percentage of the screen into px.
 
+The page moves lines further apart where a tall slide would otherwise run into the next one. Lines less than one row apart are left alone, so a style can still stack them on purpose.
+
 `place` runs often and must give the same answer for the same line, so don't use random numbers or the time.
 
 Lines that come toward the camera fade out on the way. Add `fadeWithin: ({ params, vh }) => px` to make them disappear sooner.

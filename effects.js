@@ -97,13 +97,17 @@ window.LyricsEffects = (() => {
    * reverse of the line's position, so the live line always lands on its spot facing the viewer, whatever
    * the style does. Returns null if the style fails; the page then uses the scrolling column.
    */
-  function places(def, count, info, config) {
+  function places(def, count, info, config, sizes) {
     if (broken.has('style:' + def.id)) return null;
     try {
       const ctx = Object.assign({ count, params: paramsFor(def, config) }, info);
-      const lines = Array.from({ length: count }, (_, i) => {
+      const spots = Array.from({ length: count }, (_, i) => {
         const p = Object.assign({ x: 0, y: 0, z: 0, turn: 0, tilt: 0, roll: 0 }, def.place(i, ctx));
         for (const k of ['x', 'y', 'z', 'turn', 'tilt', 'roll']) if (!Number.isFinite(p[k])) throw new Error(`${k} of line ${i} is not a number`);
+        return p;
+      });
+      if (sizes) makeRoom(spots, sizes, info.perspective);
+      const lines = spots.map((p) => {
         return {
           line: `translate3d(${p.x}px, ${p.y}px, ${p.z}px) rotateY(${p.turn}deg) rotateX(${p.tilt}deg) rotateZ(${p.roll}deg)`,
           cam: `rotateZ(${-p.roll}deg) rotateX(${-p.tilt}deg) rotateY(${-p.turn}deg) translate3d(${-p.x}px, ${-p.y}px, ${-p.z}px)`,
@@ -116,6 +120,28 @@ window.LyricsEffects = (() => {
       broken.add('style:' + def.id);
       console.warn(`[lyrics] style "${def.id}" failed, using the scrolling column:`, e);
       return null;
+    }
+  }
+  /**
+   * Styles space the lines evenly, which suits slides of two or three rows. Where a taller slide would run
+   * into its neighbour, move everything after it further along. Lines that a style puts less than one row
+   * apart overlap on purpose (depth keeps them apart), so those stay where they are.
+   * `sizes`: per line { h, note, row } in px, or null for a line that is never shown next to another.
+   */
+  function makeRoom(spots, sizes, perspective) {
+    let push = 0, prevY = spots.length ? spots[0].y : 0;
+    for (let i = 1; i < spots.length; i++) {
+      const a = sizes[i - 1], b = sizes[i], dy = spots[i].y - prevY;
+      prevY = spots[i].y;
+      if (a && b && Math.abs(dy) >= b.row) {
+        const note = (dy > 0 ? b : a).note;        // a section note sits above its slide
+        // a deeper line is drawn closer to the live one; only tall slides are corrected for that, so the
+        // usual look of a style stays as it was designed
+        const deeper = perspective > 0 && Math.max(a.h, b.h) > 3.2 * b.row ? Math.max(0, spots[i - 1].z - spots[i].z) / perspective : 0;
+        const need = (a.h * (1 + deeper) + b.h) / 2 + Math.max(note + b.row * 0.1, b.row * 0.4);
+        push += Math.sign(dy) * Math.max(0, need - Math.abs(dy));
+      }
+      spots[i].y += push;
     }
   }
   /** The style to draw with, or null for the scrolling column (chosen, not installed, or failed). */
