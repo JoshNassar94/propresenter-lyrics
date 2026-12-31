@@ -12,6 +12,7 @@
 //   GET  /settings.js          -> window.LYRICS_SAVED = {...}, window.LYRICS_PRESETS = {...}   (loaded by index.html at startup)
 //   GET  /api/settings         -> { look, presets }
 //   PUT  /api/settings         -> save { look, presets }, push the new look to every open lyrics page
+//   GET  /effects/index.js     -> loads every effect and style: effects/*.js, plus effects/ in the data folder
 //   GET  /api/settings/events  -> server-sent events: a 'look' and a 'presets' event per save
 
 import http from 'node:http';
@@ -54,12 +55,18 @@ const ALLOWED = {
   aboveFade: num(0, 1), belowFade: num(0, 1), aboveMinOpacity: num(0, 1), belowMinOpacity: num(0, 1),
   blurPx: num(0, 500), belowBlurPx: num(0, 500), aboveScale: num(0, 10), belowScale: num(0, 10),
   scrollMs: num(0, 60000),
+  buildIn: str(/^[a-z][a-z0-9-]{0,39}$/), buildOut: str(/^[a-z][a-z0-9-]{0,39}$/), buildBy: str(/^(word|line)$/),
+  buildInMs: num(0, 10000), buildOutMs: num(0, 10000), buildStagger: num(0, 5000),
   blankSlides: str(/^(hide|space)$/), blankHeight: str(LENGTH),
-  style: str(/^(column|space|tunnel)$/),
+  style: str(/^[a-z][a-z0-9-]{0,39}$/),
   tunnelDepth: num(0, 5000), tunnelDrop: num(-500, 500), tunnelTwist: num(-180, 180),
   spaceDepth: num(0, 1000), spaceSpread: num(-500, 500), spaceRise: num(-500, 500), spaceTurn: num(-180, 180),
   spaceRoll: num(-180, 180), spacePerspective: num(1, 5000),
 };
+
+// Settings that belong to an effect or style. The effect's own file knows their meaning; here only the shape is checked.
+const EFFECT_KEY = /^fx\.(in|out|style)\.[a-z][a-z0-9-]{0,39}\.[a-zA-Z]\w{0,39}$/;
+const effectValue = (v) => (typeof v === 'number' && Number.isFinite(v)) || (typeof v === 'string' && /^[\w .,#%\-]{0,60}$/.test(v));
 
 function cleanLook(look) {
   const out = {};
@@ -68,7 +75,7 @@ function cleanLook(look) {
   look = Object.assign({}, look);
   if (typeof look.inactiveScale === 'number') { look.aboveScale ??= look.inactiveScale; look.belowScale ??= look.inactiveScale; }
   if (typeof look.fadeStrength === 'number' && look.aboveFade === undefined) look.aboveFade = +(look.fadeStrength * 0.45).toFixed(3);
-  for (const [k, v] of Object.entries(look)) if (ALLOWED[k] && ALLOWED[k](v)) out[k] = typeof v === 'string' ? v.trim() : v;
+  for (const [k, v] of Object.entries(look)) if (ALLOWED[k] ? ALLOWED[k](v) : EFFECT_KEY.test(k) && effectValue(v)) out[k] = typeof v === 'string' ? v.trim() : v;
   return out;
 }
 
@@ -130,6 +137,33 @@ function settingsRoute(req, res, url) {
   res.writeHead(405); res.end(); return true;
 }
 
+/* ---------------------------------------------------------------- effects and styles */
+
+// Built-in effects sit next to this file. Extra ones go in effects/ in the data folder, so they survive
+// app updates; a file there with the same name as a built-in one replaces it.
+const EFFECT_DIRS = [...new Set([path.join(DATA_DIR, 'effects'), path.join(ROOT, 'effects')])];
+const EFFECT_FILE = /^[\w-]{1,60}\.js$/;
+if (DATA_DIR !== ROOT) fs.mkdirSync(EFFECT_DIRS[0], { recursive: true });
+
+function effectFiles() {
+  const names = new Set();
+  for (const dir of [...EFFECT_DIRS].reverse()) {      // built-in first, so extra effects can replace them
+    try { for (const f of fs.readdirSync(dir).sort()) if (EFFECT_FILE.test(f) && f !== 'index.js') names.add(f); } catch {}
+  }
+  return [...names];
+}
+
+function effectsRoute(req, res, url) {
+  const m = url.pathname.match(/^\/effects\/([^/]+\.js)$/);
+  if (!m) return false;
+  const send = (code, body) => { res.writeHead(code, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-store' }); res.end(body); return true; };
+  // one script tag per file, so a file with a mistake in it can't stop the others from loading
+  if (m[1] === 'index.js') return send(200, effectFiles().map((f) => `document.write('<script src="/effects/${f}"><\\/script>');`).join('\n') + '\n');
+  if (!EFFECT_FILE.test(m[1])) return send(404, '');
+  for (const dir of EFFECT_DIRS) try { return send(200, fs.readFileSync(path.join(dir, m[1]))); } catch {}
+  return send(404, '');
+}
+
 function proxy(req, res, host, port, rest) {
   const chunks = [];
   req.on('data', (c) => chunks.push(c));
@@ -167,6 +201,7 @@ http.createServer((req, res) => {
   if (m) return proxy(req, res, m[1], Number(m[2]), m[3] + url.search);
   if (url.pathname.startsWith('/pp/')) { res.writeHead(400); return res.end('bad proxy path'); }
   if (settingsRoute(req, res, url)) return;
+  if (effectsRoute(req, res, url)) return;
   if (url.pathname === '/telemetry' && req.method === 'POST') {   // frame-timing reports from ?telemetry=1
     let b = ''; req.on('data', (c) => (b += c)); req.on('end', () => { console.log('[telemetry]', b.slice(0, 2000)); res.writeHead(204); res.end(); });
     return;

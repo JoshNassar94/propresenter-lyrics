@@ -51,7 +51,8 @@ window.LYRICS_CONFIG = {
   belowBlurPx: 0.6,
   belowScale: 0.96,
 
-  // Visual style: 'column' (scrolling list), 'space' (3D camera path) or 'tunnel' (zoom tunnel)
+  // Visual style: 'column' (scrolling list), or a style from effects/: 'space' (3D camera path), 'tunnel' (zoom tunnel), …
+  // A style's own settings are named fx.style.<style>.<setting>; the two that ship with the app use the names below.
   style: 'column',
   spacePerspective: 110, // camera lens for the 3D styles: smaller = more dramatic depth (vh)
   // 3D space
@@ -77,6 +78,16 @@ window.LYRICS_CONFIG = {
   // Motion
   scrollMs: 520,                          // base duration of the column move
   easing: 'cubic-bezier(0.22, 0.8, 0.26, 1)',
+
+  // Text build-in / build-out: how the words of a slide arrive when it goes live, and leave when it's done.
+  // The build-out plays while the next slide builds in (ProPresenter only tells us once the slide has changed).
+  // Effects are files in effects/ (see effects/README.md); an effect's own settings are named fx.<in|out>.<effect>.<setting>.
+  buildIn: 'none',       // none, or an effect: fade | rise | swell | …
+  buildOut: 'none',      // none, or an effect: fade | blur | …
+  buildInMs: 400,        // how long each piece takes
+  buildOutMs: 400,
+  buildBy: 'word',       // word | line: the pieces that move one after another
+  buildStagger: 35,      // delay between one piece and the next (ms)
 
   // Blank slides (no words): 'hide' skips them; 'space' leaves an empty gap in the scroll, so when a
   // blank slide is live the sung lines move up and nothing sits on the current-slide spot

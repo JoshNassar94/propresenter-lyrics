@@ -10,7 +10,7 @@
 
   #stage {
     position: fixed; inset: 0; overflow: hidden;
-    transition: opacity 600ms ease;
+    transition: opacity var(--clear-ms, 600ms) ease;
     -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 var(--mask-top, 25%), #000 92%, transparent 100%);
             mask-image: linear-gradient(to bottom, transparent 0%, #000 var(--mask-top, 25%), #000 92%, transparent 100%);
   }
@@ -39,6 +39,9 @@
     transition: opacity var(--scroll-ms) var(--easing), filter var(--scroll-ms) var(--easing),
                 transform var(--scroll-ms) var(--easing), color var(--scroll-ms) var(--easing);
   }
+  /* While a build runs, the pieces carry the brightness and the line itself stays at full opacity. */
+  .line.building { transition-property: filter, transform, color; }
+  .line .piece { display: inline-block; max-width: 100%; }
   .line.spacer { height: var(--blank-h, 2em); }   /* a blank slide kept as empty space */
   .line.above { color: var(--above); }
   .line.below { color: var(--below); }
@@ -50,7 +53,7 @@
   body.align-center .line { margin-left: auto; margin-right: auto; }
   body.align-right .line { margin-left: auto; }
 
-  /* ---- Style: 3D space. Lines sit along a path in depth; the camera (the column) glides between them. */
+  /* ---- 3D styles (effects/). Lines sit somewhere in depth; the camera (the column) glides between them. */
   body.is-3d #stage {
     perspective: var(--persp, 1200px);
     -webkit-mask-image: radial-gradient(ellipse 75% 70% at 50% 50%, #000 55%, transparent 100%);
@@ -64,7 +67,7 @@
   body.is-3d .line {
     position: absolute; left: 0; top: 0; margin: 0;
     width: max-content; max-width: var(--max-w);
-    transform-origin: 50% 50%;
+    transform-origin: 0 0;          /* the line's own transform centres it, so it turns around its middle */
     backface-visibility: hidden;
   }
 
@@ -85,6 +88,8 @@
 </style>
 <script src="config.js"></script>
 <script src="settings.js"></script><!-- look saved from settings.html (served by serve.mjs) -->
+<script src="effects.js"></script><!-- builds and styles: the registry, then every file in effects/ (listed by serve.mjs) -->
+<script src="effects/index.js"></script>
 <script src="mock-data.js"></script>
 </head>
 <body>
@@ -125,12 +130,13 @@ const stage = $('#stage'), column = $('#column'), statusEl = $('#status');
 // (ProPresenter's Web element reports a bare "AppleWebKit/605.1.15 (KHTML, like Gecko)" user agent).
 const LITE = C.effects === 'lite' ||
   (C.effects !== 'full' && /AppleWebKit/.test(navigator.userAgent) && !/(Version|Chrome|Firefox|Edg)\//.test(navigator.userAgent));
-const LITE_OFF = { blurPx: 0, belowBlurPx: 0, aboveScale: 1, belowScale: 1 };
+const LITE_OFF = { blurPx: 0, belowBlurPx: 0, aboveScale: 1, belowScale: 1, buildIn: 'none', buildOut: 'none' };
 if (LITE) Object.assign(C, LITE_OFF);
 
-// visual styles: the scrolling column, plus two that place lines in 3D and move a camera between them
-const STYLES = ['column', 'space', 'tunnel'];
-const currentStyle = () => STYLES.find((k) => document.body.classList.contains('style-' + k)) || 'column';
+// Visual styles: the scrolling column is built in; every other style is a file in effects/ that places
+// the lines in 3D, with a camera moving between them. A style that isn't installed shows as the column.
+const isStyle = (id) => id === 'column' || !!LyricsEffects.get('style', id);
+const currentStyle = () => LyricsEffects.style(C.style);      // null = scrolling column
 
 function applyStyle() {
   const r = document.documentElement.style;
@@ -147,9 +153,8 @@ function applyStyle() {
   document.body.classList.remove('align-left', 'align-center', 'align-right');
   document.body.classList.add('align-' + C.textAlign);
   document.body.classList.toggle('lite', LITE);
-    const style = STYLES.includes(C.style) ? C.style : 'column';
-  for (const k of STYLES) document.body.classList.toggle('style-' + k, k === style);
-  document.body.classList.toggle('is-3d', style !== 'column');
+  document.body.classList.toggle('is-3d', !!currentStyle());
+  if (!isStyle(C.style)) console.warn(`[lyrics] style “${C.style}” is not installed; using the scrolling column`);
   set('--anchor', C.anchor);
   set('--persp', vh(C.spacePerspective) + 'px');
 }
@@ -160,15 +165,16 @@ applyStyle();
 /** Apply a new look (from the settings page) without reloading or losing the current slide. */
 function applyLook(look) {
   const base = window.LYRICS_CONFIG || {};
-  const blanksWere = C.blankSlides;
+  const blanksWere = C.blankSlides, piecesWere = pieceMode();
   for (const k of Object.keys(look || {})) {
     if (URL_KEYS.has(k) || !(k in base)) continue;   // URL parameters still win; ignore unknown keys
     C[k] = look[k];
   }
   if (LITE) Object.assign(C, LITE_OFF);
   applyStyle();
-  // blank slides switched between hidden and kept as space: the column's lines change, so rebuild it
-  if (C.blankSlides !== blanksWere && view.pres && !view.building) setTimeout(rebuildColumn, 0);
+  // blank slides switched between hidden and kept as space, or the text is split differently for
+  // builds: the column's lines change, so rebuild it
+  if ((C.blankSlides !== blanksWere || pieceMode() !== piecesWere) && view.pres && !view.building) setTimeout(rebuildColumn, 0);
   // let the browser restyle, then re-centre the active line (font size/spacing change its position)
   requestAnimationFrame(() => layout(true));
   if (document.fonts) document.fonts.ready.then(() => layout(true));
@@ -197,7 +203,7 @@ function resolveLook(tag) {
   if (!t || t === 'default' || t === 'main') return { look: savedLook };
   const name = Object.keys(presets).find((n) => n.trim().toLowerCase() === t);
   if (name) return { look: presets[name], why: `preset “${name}”` };
-  if (STYLES.includes(t)) return { look: Object.assign({}, savedLook, { style: t }), why: `style ${t}` };
+  if (isStyle(t)) return { look: Object.assign({}, savedLook, { style: t }), why: `style ${t}` };
   console.warn(`[lyrics] slide notes ask for look “${tag}”, but there is no preset or style by that name; using the main look`);
   return { look: savedLook };
 }
@@ -303,6 +309,84 @@ function arrangedGroups(pres) {
   return ordered.every(Boolean) ? Object.assign(ordered, { arranged: true }) : groups;
 }
 
+/* ---- Text builds: the words (or lines) of a slide animate in when it goes live and out when it's done.
+   Each piece is its own element inside the .line, so this never fights with the scroll, scale, blur or
+   3D transforms, which all sit on .line and #column. */
+const BUILD_SPREAD_MS = 800;           // longest time between the first and last piece starting
+const effectFor = (kind) => LyricsEffects.get(kind, kind === 'in' ? C.buildIn : C.buildOut);   // null = off or not installed
+const pieceMode = () => (!effectFor('in') && !effectFor('out') ? '' : C.buildBy === 'line' ? 'line' : 'word');
+
+/** Put a slide's text in its line, split into pieces when a build is on (plain text otherwise). */
+function fillLine(el, text) {
+  const mode = pieceMode();
+  if (!mode || !text) { el.textContent = text; return []; }    // textContent: never inject HTML from slides
+  const pieces = [];
+  for (const part of text.split(mode === 'line' ? /(\n)/ : /(\s+)/)) {
+    if (!part) continue;
+    if (!part.trim()) { el.append(part); continue; }            // spaces and line breaks stay as they are
+    const p = document.createElement('span');
+    p.className = 'piece'; p.textContent = part;
+    el.append(p); pieces.push(p);
+  }
+  return pieces;
+}
+
+function buildStep(n) { return n > 1 ? Math.min(Math.max(0, Number(C.buildStagger) || 0), BUILD_SPREAD_MS / (n - 1)) : 0; }
+function buildTotal(ln) { return Math.max(1, Number(C.buildOutMs) || 0) + buildStep(ln.pieces.length) * Math.max(0, ln.pieces.length - 1); }
+
+/**
+ * Animate a line's pieces from what is on screen now to brightness `to`.
+ * Starting from the current look (not a fixed one) keeps it seamless when the operator clicks
+ * mid-build. `fresh` starts from nothing (new song, or lyrics coming back after a clear).
+ */
+function runBuild(ln, kind, to, { fresh = false, together = false } = {}) {
+  const isIn = kind === 'in';
+  const effect = effectFor(kind);
+  const lineO = Number(getComputedStyle(ln.el).opacity);
+  const from = ln.pieces.map((p) => {
+    const cs = getComputedStyle(p);
+    return { opacity: fresh ? 0 : lineO * Number(cs.opacity), transform: cs.transform, filter: cs.filter };
+  });
+  if (ln.build) ln.build.anims.forEach((a) => a.cancel());
+  ln.el.classList.add('building');
+  ln.el.style.opacity = '1';
+  const step = together ? 0 : buildStep(ln.pieces.length);
+  const duration = Math.max(1, Number(isIn ? C.buildInMs : C.buildOutMs) || 0);
+  const anims = ln.pieces.map((p, i) => {
+    const last = { opacity: to, transform: 'none', filter: 'none' };
+    const frames = effect ? LyricsEffects.frames(effect, from[i], to, { index: i, count: ln.pieces.length }, C) : [from[i], last];
+    return p.animate(frames, { duration, delay: i * step, easing: isIn ? 'cubic-bezier(0.22, 0.8, 0.26, 1)' : 'ease-out', fill: 'both' });
+  });
+  const build = ln.build = { kind, to, anims };
+  // A timer, not the animations' own finish event: browsers can hold that back for text that is invisible.
+  setTimeout(() => { if (ln.build === build) endBuild(ln); }, duration + step * Math.max(0, anims.length - 1) + 60);
+}
+
+/** Hand the brightness back to the line itself, without a visible change. */
+function endBuild(ln) {
+  const { to, anims } = ln.build;
+  ln.build = null;
+  ln.el.style.opacity = to.toFixed(3);
+  void getComputedStyle(ln.el).opacity;          // commit while the line's own fade is still off
+  anims.forEach((a) => a.cancel());
+  ln.el.classList.remove('building');
+}
+
+/** The slide was cleared: the live words build out while the stage fades. */
+function clearStage() {
+  if (stage.classList.contains('cleared')) return;
+  const ln = view.lines[view.lineIndex];
+  let ms = 600;
+  if (effectFor('out') && ln && ln.on && ln.pieces.length) {
+    ms = Math.max(ms, buildTotal(ln));
+    runBuild(ln, 'out', 0);
+  }
+  if (ln) ln.on = false;
+  view.clearMs = ms;
+  stage.style.setProperty('--clear-ms', ms + 'ms');
+  stage.classList.add('cleared');
+}
+
 /** Build the column for a presentation (ProPresenter /v1/presentation/{uuid} shape). */
 function renderPresentation(pres, ppIndex, live) {
   const slides = [];
@@ -341,9 +425,9 @@ function renderPresentation(pres, ppIndex, live) {
       if (isHidden(s, i)) return;
       const el = document.createElement('div');
       el.className = s.text ? 'line' : 'line spacer';
-      el.textContent = s.text;            // textContent: never inject HTML from slides
+      const pieces = fillLine(el, s.text);
       column.appendChild(el);
-      view.lines.push({ el, flat: i, spacer: !s.text });
+      view.lines.push({ el, flat: i, spacer: !s.text, pieces, on: false, build: null });
     });
     // map every flat index to a visible line (hidden slides point at the nearest previous visible line)
     view.flatToLine = slides.map((_, i) => {
@@ -353,15 +437,25 @@ function renderPresentation(pres, ppIndex, live) {
       return { line: best < 0 ? 0 : best, exact };
     });
     view.swapping = false;
-    goTo(view.flatIndex ?? 0, { instant: true, hidden: view.liveHidden });
+    goTo(view.flatIndex ?? 0, { instant: true, hidden: view.liveHidden, fresh: isNewSong });
   };
 
+  clearTimeout(view.swapTimer); clearTimeout(view.fadeTimer);
   if (isNewSong && column.childElementCount) {
     // crossfade: fade old song out, swap, fade new song in
     view.swapping = true;
-    column.classList.add('swapping');
-    setTimeout(() => { build(); requestAnimationFrame(() => column.classList.remove('swapping')); }, 270);
+    // with a build-out the live words leave first (all together, to keep it short), then the rest fades
+    const old = view.lines[view.lineIndex];
+    let wait = 0;
+    if (effectFor('out') && old && old.on && old.pieces.length) {
+      runBuild(old, 'out', 0, { together: true });
+      wait = Math.max(0, (Number(C.buildOutMs) || 0) - 260);
+    }
+    if (wait) view.fadeTimer = setTimeout(() => column.classList.add('swapping'), wait);
+    else column.classList.add('swapping');
+    view.swapTimer = setTimeout(() => { build(); requestAnimationFrame(() => column.classList.remove('swapping')); }, wait + 270);
   } else {
+    column.classList.remove('swapping');
     build();
   }
 }
@@ -375,10 +469,12 @@ function rebuildColumn() {
 }
 
 function clearPresentation() {
+  clearStage();
+  clearTimeout(view.swapTimer); clearTimeout(view.fadeTimer);   // a song waiting to come in was cleared too
+  view.swapping = false;
   view.pres = null;
   view.uuid = null; view.slides = []; view.lines = []; view.flatToLine = [];
-  stage.classList.add('cleared');
-  setTimeout(() => { if (!view.uuid) column.textContent = ''; }, 650);
+  setTimeout(() => { if (!view.uuid) column.textContent = ''; }, (view.clearMs || 600) + 50);
 }
 
 /** Move to ProPresenter's flat slide index. Works for any jump: forward, backward, repeats. */
@@ -386,7 +482,7 @@ function goTo(flatIndex, opts = {}) {
   view.flatIndex = flatIndex;
   view.liveHidden = !!opts.hidden;
   if (view.swapping) return;           // applied once the new song is built
-  if (!view.lines.length) { if (C.onClear === 'fade') stage.classList.add('cleared'); return; }
+  if (!view.lines.length) { if (C.onClear === 'fade') clearStage(); return; }
   const m = view.flatToLine[flatIndex];
   let lineIndex, hidden;
   if (!m) { lineIndex = view.lineIndex; hidden = true; }      // index out of range (presentation edited?)
@@ -394,21 +490,25 @@ function goTo(flatIndex, opts = {}) {
   // the live slide has no lyrics (blank): dim, unless that blank is kept as space (then it is the current line)
   if (opts.hidden && !(m && m.exact && view.lines[m.line].spacer)) hidden = true;
   if (hidden && C.onHiddenSlide === 'hold') hidden = false;
+  const fresh = !!opts.fresh || stage.classList.contains('cleared');
+  stage.style.removeProperty('--clear-ms');
   stage.classList.remove('cleared');
   const prev = view.lineIndex;
   view.lineIndex = lineIndex;
   view.dimAll = hidden;
-  layout(opts.instant, Math.abs(lineIndex - prev));
+  layout(opts.instant, Math.abs(lineIndex - prev), fresh);
 }
 
-/** Position the column so the active line sits on the anchor, and style each line by distance. */
-function layout(instant, distance = 1) {
+/** Position the column so the active line sits on the anchor, and style each line by distance.
+    `fresh`: the lyrics are appearing (new song, or back after a clear), so build in from nothing. */
+function layout(instant, distance = 1, fresh = false) {
   const lines = view.lines;
-  if (!lines.length) return;
+  if (!lines.length || view.swapping) return;      // the old song is on its way out: leave it alone
   const active = lines[view.lineIndex] || lines[0];
   const style = currentStyle();
-  const is3d = style !== 'column';
-  const camZ = is3d ? place3d(style, view.lineIndex).z : 0;
+  const world = style && LyricsEffects.places(style, lines.length, { vh, vw }, C);
+  if (style && !world) applyStyle();               // it just failed: back to the column's own CSS
+  const here = world && (world.lines[view.lineIndex] || world.lines[0]);
 
   // per-line look
   // Previous (above) and upcoming (below) slides use the same rules, each with its own settings:
@@ -432,28 +532,36 @@ function layout(instant, distance = 1) {
     ln.el.classList.toggle('active', d === 0 && !view.dimAll);
     ln.el.classList.toggle('above', d < 0);
     ln.el.classList.toggle('below', d > 0 || (d === 0 && view.dimAll));
-    if (is3d) {
-      const pl = place3d(style, i);
+    if (world) {
+      const pl = world.lines[i];
       // fade out lines that come toward the camera, before they pass behind it
-      if (pl.z != null) {
-        const relZ = pl.z - camZ;
-        // (in the tunnel the line just sung is always gone by the time the camera reaches the next one)
-        const fadeBy = style === 'tunnel' ? Math.min(vh(C.tunnelDepth) * 0.5, vh(C.spacePerspective) * 0.85) : vh(C.spacePerspective) * 0.85;
-        if (relZ > 0) o *= clamp01(1 - relZ / fadeBy);
-      }
-      ln.el.style.transform = pl.line + ` translate(-50%, -50%) scale(${scale})`;
+      const relZ = pl.z - here.z;
+      if (relZ > 0) o *= clamp01(1 - relZ / Math.min(world.fadeWithin, vh(C.spacePerspective) * 0.85));
+      ln.el.style.transform = pl.line + ` scale(${scale}) translate(-50%, -50%)`;
     } else {
       ln.el.style.transform = scale === 1 ? 'none' : `scale(${scale})`;
     }
-    ln.el.style.opacity = o.toFixed(3);
+    // Builds start only when a line becomes live or stops being live. This function also runs on every
+    // data refresh, resize and look change, which must not replay them.
+    const on = d === 0 && !view.dimAll;
+    const kind = on && fresh ? 'in' : on === ln.on ? '' : on ? 'in' : 'out';
+    ln.on = on;
+    const wanted = kind && ln.pieces.length && effectFor(kind);
+    if (wanted && (!instant || fresh)) runBuild(ln, kind, o, { fresh: fresh && on });
+    else if (ln.build && !kind && Math.abs(ln.build.to - o) < 0.001) { /* still playing: leave it */ }
+    else if (ln.build && !instant) runBuild(ln, on ? 'in' : 'out', o, { together: true });   // new target mid-build
+    else {
+      if (ln.build) { ln.build.to = o; endBuild(ln); }
+      ln.el.style.opacity = o.toFixed(3);
+    }
     ln.el.style.filter = blur > 0.05 ? `blur(${blur.toFixed(2)}px)` : 'none';
   });
 
-  if (is3d) {
+  if (world) {
     // the camera: move the whole world so the active line sits at the anchor, facing the viewer
     const ms = Math.min(C.scrollMs + 60 * Math.max(0, distance - 1), C.scrollMs * 2);
     column.style.setProperty('--scroll-ms', ms + 'ms');
-    const cam = place3d(style, view.lineIndex).cam;
+    const cam = here.cam;
     if (instant) { column.classList.remove('animate'); column.style.transform = cam; void column.offsetHeight; }
     column.classList.add('animate');
     column.style.transform = cam;
@@ -475,45 +583,6 @@ function layout(instant, distance = 1) {
   }
 }
 
-/* 3D space: where line i lives. A gentle, never-repeating path: each line is a little deeper,
-   swung left or right, a little lower, and turned to face slightly inward. */
-function spacePoint(i) {
-  const n = (k) => Math.sin(k * 12.9898 + 4.1414) * 0.5 + Math.sin(k * 3.7 + 1.3) * 0.5;   // smooth-ish -1..1
-  return {
-    x: vw(C.spaceSpread) * n(i),
-    y: vh(C.spaceRise) * i + vh(C.spaceSpread) * 0.25 * n(i + 50),
-    z: -vh(C.spaceDepth) * i,
-    turn: Number(C.spaceTurn) * n(i + 100),     // degrees around the vertical axis
-    tilt: Number(C.spaceTurn) * 0.3 * n(i + 150),
-    roll: Number(C.spaceRoll) * n(i + 200),
-  };
-}
-function spaceTransform(i) {
-  const p = spacePoint(i);
-  return `translate3d(${p.x}px, ${p.y}px, ${p.z}px) rotateY(${p.turn}deg) rotateX(${p.tilt}deg) rotateZ(${p.roll}deg)`;
-}
-
-/* Where line i sits in each 3D style:
-   line = its transform in the world, cam = the world transform that brings it to the viewer,
-   z = its depth (used to fade lines out before they fly behind the camera; null = never). */
-function place3d(style, i) {
-  if (style === 'tunnel') {
-    // Zoom tunnel: each line further down the same axis; the camera flies forward through them.
-    const z = -vh(C.tunnelDepth) * i, y = vh(C.tunnelDrop) * i, roll = Number(C.tunnelTwist) * i;
-    return {
-      line: `translate3d(0px, ${y}px, ${z}px) rotateZ(${roll}deg)`,
-      cam: `rotateZ(${-roll}deg) translate3d(0px, ${-y}px, ${-z}px)`,
-      z,
-    };
-  }
-  const p = spacePoint(i);
-  return {
-    line: spaceTransform(i),
-    cam: `rotateZ(${-p.roll}deg) rotateX(${-p.tilt}deg) rotateY(${-p.turn}deg) translate3d(${-p.x}px, ${-p.y}px, ${-p.z}px)`,
-    z: p.z,
-  };
-}
-
 new ResizeObserver(() => layout(true)).observe(stage);
 if (document.fonts) document.fonts.ready.then(() => layout(true));
 
@@ -530,7 +599,7 @@ const sink = {
   // slide's words { text, next } so the right line is found even when an arrangement is in use
   index(flat, uuid, live) {
     if (flat == null) {
-      if (C.onClear === 'fade') stage.classList.add('cleared');
+      if (C.onClear === 'fade') clearStage();
       return;
     }
     pendingIndex = flat; pendingUuid = uuid || view.uuid; pendingLive = live || null;

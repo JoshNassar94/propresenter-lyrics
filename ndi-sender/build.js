@@ -16,7 +16,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const repo = path.resolve(__dirname, '..');
-const SITE_FILES = ['index.html', 'settings.html', 'config.js', 'mock-data.js', 'serve.mjs'];
+const SITE_FILES = ['index.html', 'settings.html', 'config.js', 'effects.js', 'mock-data.js', 'serve.mjs'];
 const NDI_LIB = process.env.NDI_LIB || '/usr/local/lib/libndi.dylib';
 const arch = process.argv[2] || process.arch;
 
@@ -26,6 +26,7 @@ const vendor = path.join(__dirname, 'vendor');
 function stage() {
   for (const d of [site, vendor]) { fs.rmSync(d, { recursive: true, force: true }); fs.mkdirSync(d); }
   for (const f of SITE_FILES) fs.copyFileSync(path.join(repo, f), path.join(site, f));
+  fs.cpSync(path.join(repo, 'effects'), path.join(site, 'effects'), { recursive: true });
   if (fs.existsSync(path.join(repo, 'settings.json'))) fs.copyFileSync(path.join(repo, 'settings.json'), path.join(site, 'settings.seed.json'));
   if (!fs.existsSync(NDI_LIB)) throw new Error(`NDI runtime not found at ${NDI_LIB}. Install NDI Tools, or set NDI_LIB.`);
   fs.copyFileSync(fs.realpathSync(NDI_LIB), path.join(vendor, 'libndi.dylib'));
