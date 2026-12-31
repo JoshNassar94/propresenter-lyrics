@@ -21,10 +21,11 @@
     padding: 0 var(--pad-x);
     box-sizing: border-box;
     will-change: transform;
-    transition: opacity 260ms ease;
+    transition: opacity var(--swap-ms, 260ms) ease;
   }
   #column.swapping { opacity: 0; }
-  #column.animate { transition: transform var(--scroll-ms) var(--easing), opacity 260ms ease; }
+  #column.still .line { transition: none; }          /* moved while faded out: nothing may glide */
+  #column.animate { transition: transform var(--scroll-ms) var(--easing), opacity var(--swap-ms, 260ms) ease; }
 
   .line {
     max-width: var(--max-w);
@@ -36,12 +37,19 @@
     text-shadow: var(--shadow);
     white-space: pre-line;
     transform-origin: var(--origin) center;
-    transition: opacity var(--scroll-ms) var(--easing), filter var(--scroll-ms) var(--easing),
-                transform var(--scroll-ms) var(--easing), color var(--scroll-ms) var(--easing);
+    transition: opacity var(--fade-ms, var(--scroll-ms)) var(--easing), filter var(--fade-ms, var(--scroll-ms)) var(--easing),
+                transform var(--fade-ms, var(--scroll-ms)) var(--easing), color var(--fade-ms, var(--scroll-ms)) var(--easing);
   }
   /* While a build runs, the pieces carry the brightness and the line itself stays at full opacity. */
   .line.building { transition-property: filter, transform, color; }
   .line .piece { display: inline-block; max-width: 100%; }
+  /* section note ("Bait 2") above the first slide of a section. It takes no room, so the words stay where they are. */
+  .line { position: relative; }
+  .line .note { position: absolute; left: 0; right: 0; bottom: 100%; white-space: nowrap; }
+  .line .note > span { font-size: calc(1em * var(--note-size, 0.4)); opacity: var(--note-o, 0.7); }
+  /* title card: the first line is the title, the rest are credits */
+  .line .card-title { display: block; font-size: calc(1em * var(--title-size, 1)); }
+  .line .card-credits { display: block; font-size: calc(1em * var(--credit-size, 0.5)); opacity: var(--credit-o, 0.75); margin-top: 0.5em; }
   .line.spacer { height: var(--blank-h, 2em); }   /* a blank slide kept as empty space */
   .line.above { color: var(--above); }
   .line.below { color: var(--below); }
@@ -49,7 +57,7 @@
   /* lite mode: for embedded renderers (ProPresenter's Web element) that draw few frames.
      Only the column's transform and each line's opacity change, nothing that forces text to re-rasterize. */
   body.lite #stage { -webkit-mask-image: none; mask-image: none; }
-  body.lite .line { transition: opacity var(--scroll-ms) var(--easing), color var(--scroll-ms) var(--easing); filter: none !important; transform: none !important; }
+  body.lite .line { transition: opacity var(--fade-ms, var(--scroll-ms)) var(--easing), color var(--fade-ms, var(--scroll-ms)) var(--easing); filter: none !important; transform: none !important; }
   body.align-center .line { margin-left: auto; margin-right: auto; }
   body.align-right .line { margin-left: auto; }
 
@@ -63,7 +71,7 @@
     left: 50%; top: calc(var(--anchor, 0.5) * 100%); right: auto; width: 0; height: 0; padding: 0;
     transform-style: preserve-3d;
   }
-  body.is-3d #column.animate { transition: transform var(--scroll-ms) var(--easing), opacity 260ms ease; }
+  body.is-3d #column.animate { transition: transform var(--scroll-ms) var(--easing), opacity var(--swap-ms, 260ms) ease; }
   body.is-3d .line {
     position: absolute; left: 0; top: 0; margin: 0;
     width: max-content; max-width: var(--max-w);
@@ -156,6 +164,8 @@ function applyStyle() {
   document.body.classList.toggle('is-3d', !!currentStyle());
   if (!isStyle(C.style)) console.warn(`[lyrics] style “${C.style}” is not installed; using the scrolling column`);
   set('--anchor', C.anchor);
+  set('--note-size', C.noteSize); set('--note-o', C.noteOpacity);
+  set('--title-size', C.titleSize); set('--credit-size', C.creditSize); set('--credit-o', C.creditOpacity);
   set('--persp', vh(C.spacePerspective) + 'px');
 }
 const vh = (v) => (Number(v) || 0) * innerHeight / 100;
@@ -165,7 +175,7 @@ applyStyle();
 /** Apply a new look (from the settings page) without reloading or losing the current slide. */
 function applyLook(look) {
   const base = window.LYRICS_CONFIG || {};
-  const blanksWere = C.blankSlides, piecesWere = pieceMode();
+  const blanksWere = C.blankSlides, piecesWere = pieceMode(), titlesWere = C.titleChange, notesWere = C.sectionNotes;
   for (const k of Object.keys(look || {})) {
     if (URL_KEYS.has(k) || !(k in base)) continue;   // URL parameters still win; ignore unknown keys
     C[k] = look[k];
@@ -173,8 +183,8 @@ function applyLook(look) {
   if (LITE) Object.assign(C, LITE_OFF);
   applyStyle();
   // blank slides switched between hidden and kept as space, or the text is split differently for
-  // builds: the column's lines change, so rebuild it
-  if ((C.blankSlides !== blanksWere || pieceMode() !== piecesWere) && view.pres && !view.building) setTimeout(rebuildColumn, 0);
+  // builds, a title card or section notes: the column's lines change, so rebuild it
+  if ((C.blankSlides !== blanksWere || pieceMode() !== piecesWere || C.titleChange !== titlesWere || C.sectionNotes !== notesWere) && view.pres && !view.building) setTimeout(rebuildColumn, 0);
   // let the browser restyle, then re-centre the active line (font size/spacing change its position)
   requestAnimationFrame(() => layout(true));
   if (document.fonts) document.fonts.ready.then(() => layout(true));
@@ -242,10 +252,13 @@ const view = {
   lineIndex: 0,      // which visible line the column is centred on
   dimAll: true,      // true when the current slide is hidden (blank/title)
   lookTag: '',       // "look: …" from the song's slide notes
+  titles: 0,         // how many slides at the start are the song's title
+  jump: null,        // { fresh, timer } while a move that doesn't scroll is under way
   pres: null,        // the presentation on screen (to rebuild it when settings change)
 };
 
 const hideGroupRe = C.hideGroupPattern ? new RegExp(C.hideGroupPattern, 'i') : null;
+const titleRe = C.titlePattern ? new RegExp(C.titlePattern, 'i') : null;
 const hideLabelRe = C.hideLabelPattern ? new RegExp(C.hideLabelPattern, 'i') : null;
 
 function cleanText(t) {
@@ -259,6 +272,7 @@ function isHidden(slide, flat) {
   if (C.hideDisabledSlides && slide.enabled === false) return true;
   if (!slide.text && C.blankSlides === 'space') return false;   // kept as a gap, whatever its group is called
   if (C.hideEmptySlides && !slide.text) return true;
+  if (flat < cardSlides()) return false;              // a title card is there to be seen
   if (hideGroupRe && hideGroupRe.test((slide.group || '').trim())) return true;
   if (hideLabelRe && hideLabelRe.test((slide.label || '').trim())) return true;
   return false;
@@ -314,10 +328,23 @@ function arrangedGroups(pres) {
    3D transforms, which all sit on .line and #column. */
 const BUILD_SPREAD_MS = 800;           // longest time between the first and last piece starting
 const effectFor = (kind) => LyricsEffects.get(kind, kind === 'in' ? C.buildIn : C.buildOut);   // null = off or not installed
-const pieceMode = () => (!effectFor('in') && !effectFor('out') ? '' : C.buildBy === 'line' ? 'line' : 'word');
+const pieceMode = () => {
+  const builds = [effectFor('in'), effectFor('out')].filter(Boolean);
+  // an effect that only works on whole lines (by: 'line') decides for both builds
+  return !builds.length ? '' : C.buildBy === 'line' || builds.some((e) => e.by === 'line') ? 'line' : 'word';
+};
 
 /** Put a slide's text in its line, split into pieces when a build is on (plain text otherwise). */
-function fillLine(el, text) {
+function fillLine(el, text, isCard = false) {
+  if (isCard && text) {
+    const [title, ...credits] = text.split('\n');
+    return [['card-title', title], ['card-credits', credits.join('\n')]].flatMap(([className, part]) => {
+      if (!part) return [];
+      const box = el.appendChild(document.createElement('span'));
+      box.className = className;
+      return fillLine(box, part);
+    });
+  }
   const mode = pieceMode();
   if (!mode || !text) { el.textContent = text; return []; }    // textContent: never inject HTML from slides
   const pieces = [];
@@ -331,6 +358,24 @@ function fillLine(el, text) {
   return pieces;
 }
 
+/** What to call a section on screen, from its group name in ProPresenter ('' = no note). */
+function sectionNote(group) {
+  const name = String(group || '').trim();
+  if (C.sectionNotes !== 'id' && C.sectionNotes !== 'group') return '';
+  const kind = /^(verse|bait|ayat)\b/i.test(name) ? 'Bait' : /^pre-?\s?chorus\b/i.test(name) ? 'Pra-refrein'
+    : /^(chorus|reff?|refrain|refrein|koor)\b/i.test(name) ? 'Refrein' : /^bridge\b/i.test(name) ? 'Bridge' : '';
+  if (!kind || C.sectionNotes === 'group') return kind && name;     // Intro, Interlude, Ending… are not sung sections
+  const number = kind === 'Bait' && name.match(/\d+/);
+  return number ? `${kind} ${number[0]}` : kind;
+}
+/** Put the note above a line. With builds on it is a piece too, so it arrives with the words. */
+function addNote(el, note, pieces) {
+  const box = document.createElement('span'), text = document.createElement('span');
+  box.className = 'note'; text.textContent = note;
+  box.append(text); el.prepend(box);
+  if (pieces.length) { box.classList.add('piece'); pieces.unshift(box); }
+}
+
 function buildStep(n) { return n > 1 ? Math.min(Math.max(0, Number(C.buildStagger) || 0), BUILD_SPREAD_MS / (n - 1)) : 0; }
 function buildTotal(ln) { return Math.max(1, Number(C.buildOutMs) || 0) + buildStep(ln.pieces.length) * Math.max(0, ln.pieces.length - 1); }
 
@@ -338,23 +383,25 @@ function buildTotal(ln) { return Math.max(1, Number(C.buildOutMs) || 0) + buildS
  * Animate a line's pieces from what is on screen now to brightness `to`.
  * Starting from the current look (not a fixed one) keeps it seamless when the operator clicks
  * mid-build. `fresh` starts from nothing (new song, or lyrics coming back after a clear).
+ * `fadeMs` skips the effect and fades all pieces together over that time.
  */
-function runBuild(ln, kind, to, { fresh = false, together = false } = {}) {
+function runBuild(ln, kind, to, { fresh = false, together = false, fadeMs = 0 } = {}) {
   const isIn = kind === 'in';
-  const effect = effectFor(kind);
+  const effect = fadeMs ? null : effectFor(kind);
   const lineO = Number(getComputedStyle(ln.el).opacity);
   const from = ln.pieces.map((p) => {
     const cs = getComputedStyle(p);
-    return { opacity: fresh ? 0 : lineO * Number(cs.opacity), transform: cs.transform, filter: cs.filter };
+    const now = { opacity: fresh ? 0 : lineO * Number(cs.opacity), transform: cs.transform, filter: cs.filter };
+    if (cs.clipPath !== 'none') now.clipPath = cs.clipPath;      // clicked in the middle of a reveal
+    return now;
   });
   if (ln.build) ln.build.anims.forEach((a) => a.cancel());
   ln.el.classList.add('building');
   ln.el.style.opacity = '1';
-  const step = together ? 0 : buildStep(ln.pieces.length);
-  const duration = Math.max(1, Number(isIn ? C.buildInMs : C.buildOutMs) || 0);
+  const step = together || fadeMs ? 0 : buildStep(ln.pieces.length);
+  const duration = fadeMs || Math.max(1, Number(isIn ? C.buildInMs : C.buildOutMs) || 0);
   const anims = ln.pieces.map((p, i) => {
-    const last = { opacity: to, transform: 'none', filter: 'none' };
-    const frames = effect ? LyricsEffects.frames(effect, from[i], to, { index: i, count: ln.pieces.length }, C) : [from[i], last];
+    const frames = LyricsEffects.frames(effect, from[i], to, { index: i, count: ln.pieces.length }, C);
     return p.animate(frames, { duration, delay: i * step, easing: isIn ? 'cubic-bezier(0.22, 0.8, 0.26, 1)' : 'ease-out', fill: 'both' });
   });
   const build = ln.build = { kind, to, anims };
@@ -370,6 +417,39 @@ function endBuild(ln) {
   void getComputedStyle(ln.el).opacity;          // commit while the line's own fade is still off
   anims.forEach((a) => a.cancel());
   ln.el.classList.remove('building');
+}
+
+/* ---- Moves that don't scroll: long jumps (back to a chorus), and from a title card to the song. The words
+   fade out, the column moves unseen, and the new words fade in. */
+const JUMP_LINES = 2;                  // further than this is a long jump
+const JUMP_OUT_MS = 250, JUMP_IN_MS = 400, CARD_PAUSE_MS = 120;
+
+/** How many slides at the start are the song's title (0 when titles are treated like any other slide). */
+const cardSlides = () => (C.titleChange === 'card' ? view.titles : 0);
+
+function startJump(fresh, pause) {
+  view.jump = { fresh };
+  column.style.setProperty('--swap-ms', JUMP_OUT_MS + 'ms');
+  column.classList.add('swapping');
+  view.jump.timer = setTimeout(landJump, JUMP_OUT_MS + pause);
+}
+/** Lands wherever the operator is by now, so clicks during the fade are never lost. */
+function landJump() {
+  const { fresh } = view.jump;
+  view.jump = null;
+  column.classList.add('still');
+  layout(true, 1, fresh && !stage.classList.contains('cleared'));
+  void column.offsetHeight;
+  column.classList.remove('still');
+  column.style.setProperty('--swap-ms', JUMP_IN_MS + 'ms');
+  column.classList.remove('swapping');
+}
+/** Another song (or nothing) takes over. The words stay faded out: whatever comes next shows the column again. */
+function cancelJump() {
+  const was = !!view.jump;
+  if (was) { clearTimeout(view.jump.timer); view.jump = null; }
+  column.style.removeProperty('--swap-ms');
+  return was;
 }
 
 /** The slide was cleared: the live words build out while the stage fades. */
@@ -391,12 +471,14 @@ function clearStage() {
 function renderPresentation(pres, ppIndex, live) {
   const slides = [];
   const groups = arrangedGroups(pres);
-  for (const g of groups) {
+  for (const [section, g] of groups.entries()) {
     for (const s of g.slides || []) {
-      slides.push({ text: cleanText(s.text), enabled: s.enabled, label: s.label || '', group: g.name || '' });
+      slides.push({ text: cleanText(s.text), enabled: s.enabled, label: s.label || '', group: g.name || '', section });
     }
   }
   const arranged = !!groups.arranged;
+  view.titles = titleRe ? slides.findIndex((s) => !titleRe.test(s.group.trim()) && !titleRe.test(s.label.trim())) : 0;
+  if (view.titles < 0) view.titles = 0;               // nothing but title slides: not a song
   const where = ppIndex == null ? null : resolveLive(slides, ppIndex, live, arranged);
   const flatIndex = where ? where.flat : null;
 
@@ -421,11 +503,14 @@ function renderPresentation(pres, ppIndex, live) {
     view.building = false;
     column.textContent = '';
     view.lines = [];
+    let noted = -1;                     // the section that has its note already
     slides.forEach((s, i) => {
       if (isHidden(s, i)) return;
       const el = document.createElement('div');
       el.className = s.text ? 'line' : 'line spacer';
-      const pieces = fillLine(el, s.text);
+      const pieces = fillLine(el, s.text, i < cardSlides());
+      const note = s.text && s.section !== noted && i >= cardSlides() ? sectionNote(s.group) : '';
+      if (note) { addNote(el, note, pieces); noted = s.section; }
       column.appendChild(el);
       view.lines.push({ el, flat: i, spacer: !s.text, pieces, on: false, build: null });
     });
@@ -441,13 +526,14 @@ function renderPresentation(pres, ppIndex, live) {
   };
 
   clearTimeout(view.swapTimer); clearTimeout(view.fadeTimer);
+  const midJump = cancelJump();
   if (isNewSong && column.childElementCount) {
     // crossfade: fade old song out, swap, fade new song in
     view.swapping = true;
     // with a build-out the live words leave first (all together, to keep it short), then the rest fades
     const old = view.lines[view.lineIndex];
     let wait = 0;
-    if (effectFor('out') && old && old.on && old.pieces.length) {
+    if (!midJump && effectFor('out') && old && old.on && old.pieces.length) {
       runBuild(old, 'out', 0, { together: true });
       wait = Math.max(0, (Number(C.buildOutMs) || 0) - 260);
     }
@@ -470,7 +556,7 @@ function rebuildColumn() {
 
 function clearPresentation() {
   clearStage();
-  clearTimeout(view.swapTimer); clearTimeout(view.fadeTimer);   // a song waiting to come in was cleared too
+  clearTimeout(view.swapTimer); clearTimeout(view.fadeTimer); cancelJump();   // a song waiting to come in was cleared too
   view.swapping = false;
   view.pres = null;
   view.uuid = null; view.slides = []; view.lines = []; view.flatToLine = [];
@@ -496,6 +582,15 @@ function goTo(flatIndex, opts = {}) {
   const prev = view.lineIndex;
   view.lineIndex = lineIndex;
   view.dimAll = hidden;
+  const card = cardSlides(), from = view.lines[prev], to = view.lines[lineIndex];
+  if (!opts.instant && !fresh && !view.jump && from && to && from !== to) {
+    const leavesCard = (from.flat < card) !== (to.flat < card);
+    if (leavesCard || (C.longJump === 'fade' && Math.abs(lineIndex - prev) > JUMP_LINES)) {
+      // build in when the words arrive from nothing: after a title card or a blank, or if every slide builds
+      startJump(leavesCard || !from.on || C.slideChange === 'build', leavesCard ? CARD_PAUSE_MS : 0);
+      return;
+    }
+  }
   layout(opts.instant, Math.abs(lineIndex - prev), fresh);
 }
 
@@ -504,11 +599,31 @@ function goTo(flatIndex, opts = {}) {
 function layout(instant, distance = 1, fresh = false) {
   const lines = view.lines;
   if (!lines.length || view.swapping) return;      // the old song is on its way out: leave it alone
+  if (view.jump) { view.jump.fresh = view.jump.fresh || fresh; return; }   // landJump lays it out
   const active = lines[view.lineIndex] || lines[0];
   const style = currentStyle();
   const world = style && LyricsEffects.places(style, lines.length, { vh, vw }, C);
   if (style && !world) applyStyle();               // it just failed: back to the column's own CSS
   const here = world && (world.lines[view.lineIndex] || world.lines[0]);
+
+  // Going straight from one slide's words to the next is a slide change, not a build: the lines fade as they
+  // scroll, or crossfade (unless slideChange is 'build'). Builds are for words that arrive after, or leave to, nothing.
+  const was = lines.find((ln) => ln.on);
+  const wordsToWords = !fresh && !!was && was !== active && !was.spacer && !active.spacer && !view.dimAll;
+  const fadeMs = C.slideChange === 'crossfade' ? Math.max(1, Number(C.crossfadeMs) || 0) : Math.max(1, Number(C.scrollMs) || 0);
+  const smooth = wordsToWords && C.slideChange !== 'build';
+  // How long each line's brightness, sharpness, size and color take. They always share one time, so a line is
+  // never bright but still blurred. Lines on their way out are a little quicker, so two texts compete less.
+  const setTime = (el, ms) => (ms ? el.style.setProperty('--fade-ms', Math.round(ms) + 'ms') : el.style.removeProperty('--fade-ms'));
+  if (was !== active || fresh || view.dimAll) {
+    const focus = C.slideChange === 'crossfade';
+    setTime(column, focus ? fadeMs : 0);
+    for (const ln of lines) {
+      const arrives = ln === active && !view.dimAll, leaves = ln === was && !arrives;
+      const builds = !smooth && ln.pieces.length && (arrives ? effectFor('in') : leaves && effectFor('out'));
+      setTime(ln.el, builds ? Math.max(1, Number(arrives ? C.buildInMs : C.buildOutMs) || 0) : focus && leaves ? fadeMs * 0.7 : 0);
+    }
+  }
 
   // per-line look
   // Previous (above) and upcoming (below) slides use the same rules, each with its own settings:
@@ -518,6 +633,8 @@ function layout(instant, distance = 1, fresh = false) {
     blur: blurPx * Math.min(a, 3),
     scale: Number(scale),
   });
+  // A title card stands alone: no lyrics around it, and no title above the lyrics.
+  const card = cardSlides(), cardLive = view.flatIndex < card;
   lines.forEach((ln, i) => {
     const d = i - view.lineIndex;
     const a = Math.abs(d);
@@ -529,6 +646,7 @@ function layout(instant, distance = 1, fresh = false) {
         ? side(C.aboveCount, C.aboveOpacity, C.aboveFade, C.aboveMinOpacity, C.blurPx, C.aboveScale, a)
         : side(C.belowCount, C.belowOpacity, C.belowFade, C.belowMinOpacity, C.belowBlurPx, C.belowScale, a));
     }
+    if (ln.flat < card ? d !== 0 || view.dimAll : cardLive) o = 0;
     ln.el.classList.toggle('active', d === 0 && !view.dimAll);
     ln.el.classList.toggle('above', d < 0);
     ln.el.classList.toggle('below', d > 0 || (d === 0 && view.dimAll));
@@ -546,10 +664,10 @@ function layout(instant, distance = 1, fresh = false) {
     const on = d === 0 && !view.dimAll;
     const kind = on && fresh ? 'in' : on === ln.on ? '' : on ? 'in' : 'out';
     ln.on = on;
-    const wanted = kind && ln.pieces.length && effectFor(kind);
-    if (wanted && (!instant || fresh)) runBuild(ln, kind, o, { fresh: fresh && on });
+    const wanted = kind && !smooth && ln.pieces.length && effectFor(kind);
+    if (wanted && (!instant || (fresh && on))) runBuild(ln, kind, o, { fresh: fresh && on });
     else if (ln.build && !kind && Math.abs(ln.build.to - o) < 0.001) { /* still playing: leave it */ }
-    else if (ln.build && !instant) runBuild(ln, on ? 'in' : 'out', o, { together: true });   // new target mid-build
+    else if (ln.build && !instant) runBuild(ln, on ? 'in' : 'out', o, { together: true, fadeMs: smooth ? fadeMs : 0 });   // new target mid-build
     else {
       if (ln.build) { ln.build.to = o; endBuild(ln); }
       ln.el.style.opacity = o.toFixed(3);

@@ -13,7 +13,7 @@ An effect is code that runs inside the lyrics page. Only install files you trust
 ```js
 LyricsEffects.register({
   id: 'tilt',                 // lowercase letters, digits, dashes. Saved in looks, so don't rename it later
-  kind: 'in',                 // 'in' (the slide goes live) or 'out' (the slide is done)
+  kind: 'in',                 // 'in' (words arrive) or 'out' (words leave)
   name: 'Tilt',               // shown on the settings page
   params: {                   // optional: each becomes a control, and is passed to motion()
     angle: { label: 'Angle', type: 'range', min: 0, max: 45, step: 1, default: 8, suffix: '°', tip: 'How far it leans.' },
@@ -25,6 +25,8 @@ LyricsEffects.register({
 });
 ```
 
+An effect that only makes sense on whole lines can add `by: 'line'`. Both builds then go line by line.
+
 `motion(info)` runs once for each word (or line) and describes how it moves. Everything it returns is optional:
 
 | Part | Meaning |
@@ -33,7 +35,7 @@ LyricsEffects.register({
 | `middle` | Steps on the way. `at` is the time (between 0 and 1). `progress` is how far the brightness has got (0 to 1) |
 | `end` | Where the piece finishes. Build-out only, and only when it leaves the screen completely |
 
-`start`, `middle` and `end` can set `transform` and `filter`. Use `em` for distances, so they follow the text size.
+`start`, `middle` and `end` can set `transform`, `filter` and `clipPath` (a mask; use `inset(…)`, as `reveal.js` does). Use `em` for distances, so they follow the text size.
 
 `info` holds `params`, `index` and `count` (which piece this is, out of how many), `appears` (it starts invisible) and `vanishes` (it ends invisible).
 

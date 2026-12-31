@@ -11,6 +11,7 @@ window.LyricsEffects = (() => {
   const NAME = /^[a-z][a-z0-9-]{0,39}$/, PARAM = /^[a-zA-Z]\w{0,39}$/;
   const effects = { in: new Map(), out: new Map(), style: new Map() };
   const broken = new Set();
+  const OPEN_MASK = 'inset(-0.5em)';
   const paramKey = (kind, id, name) => `fx.${kind}.${id}.${name}`;
   // the look setting a param is stored in: its own fx.… name, or an existing config.js setting (`key`)
   const keyOf = (def, name) => def.params[name].key || paramKey(def.kind, def.id, name);
@@ -58,16 +59,22 @@ window.LyricsEffects = (() => {
   /**
    * Keyframes for one piece. `from` = { opacity, transform, filter } on screen now, `to` = target brightness.
    * The first and last frames are set here, never by the effect, so no effect can make text jump
-   * or leave it bent, blurred or invisible. An effect that throws falls back to a plain fade.
+   * or leave it bent, blurred, masked or invisible. No effect (null), or one that throws, is a plain fade.
    */
   function frames(def, from, to, info, config) {
+    const list = def ? motionFrames(def, from, to, info, config) : [from, { opacity: to, transform: 'none', filter: 'none' }];
+    // a mask can only animate to another mask, so the ends get one that is wider than the text and its shadow
+    if (list.some((f) => f.clipPath)) for (const i of [0, list.length - 1]) list[i] = Object.assign({ clipPath: OPEN_MASK }, list[i]);
+    return list;
+  }
+  function motionFrames(def, from, to, info, config) {
     const first = Object.assign({}, from), last = { opacity: to, transform: 'none', filter: 'none' };
     const appears = def.kind === 'in' && from.opacity < 0.05, vanishes = def.kind === 'out' && to < 0.02;
     const id = def.kind + ':' + def.id;
     if (broken.has(id)) return [first, last];
     try {
       const m = def.motion(Object.assign({ appears, vanishes, params: paramsFor(def, config) }, info)) || {};
-      const look = (f) => Object.fromEntries(['transform', 'filter'].filter((k) => typeof f[k] === 'string').map((k) => [k, f[k]]));
+      const look = (f) => Object.fromEntries(['transform', 'filter', 'clipPath'].filter((k) => typeof f[k] === 'string').map((k) => [k, f[k]]));
       if (appears && m.start) Object.assign(first, look(m.start));
       if (vanishes && m.end) Object.assign(last, look(m.end));
       const middle = (m.middle || []).map((f) => {

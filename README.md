@@ -67,7 +67,8 @@ Every design setting is on one settings page, with a live preview. Changes reach
 | How sung and upcoming lines look: how many show, fade, blur | **Previous slides**, **Upcoming slides** |
 | What the screen does on a blank slide | **Blank slides** |
 | How fast it scrolls to the next slide | **Motion** |
-| Words that animate in when a slide goes live, and out when it's done | **Text build-in / build-out** |
+| The song title with its credits, and notes for verses and choruses | **Title and section notes** |
+| How one slide's words change to the next, and words that animate in and out | **Text build-in / build-out** |
 | Depth, swing and twist of the 3D styles | **3D space**, **Zoom tunnel**, **Camera** |
 
 Buttons at the top:
@@ -179,7 +180,11 @@ Open `http://localhost:8080/settings.html`. From another computer on the network
 - previous and upcoming slides, each with the same set of settings: how many show, color, brightness, extra fade per slide, minimum brightness, blur and size. **Copy from upcoming** / **Copy from previous** makes one side match the other in a click
 - blank slides: hide them (the screen dims while one is live), or leave an empty space of a set height in the scroll, so the sung lines move up and the current-slide spot is empty
 - scroll speed
-- text build-in and build-out (off by default): fade, rise, swell or blur, or [your own effect](effects/README.md), by word or by line, with their own times and the delay between pieces. The build-out plays while the next slide builds in, because ProPresenter only reports a slide change once it has happened. Upcoming slides that already show dimly light up piece by piece; set upcoming slides to 0 to make words appear from nothing. Lite rendering skips builds
+- between slides of a song: change with the scroll, shift focus (the new line gets bright, sharp and full size together, in its own time), or play the builds on every slide too (the build-out then plays while the next slide builds in, because ProPresenter only reports a slide change once it has happened)
+- long jumps, such as back to a chorus: scroll there, or fade out and in without rushing past the slides in between
+- title slide: scroll it away like a lyric, or show it alone as a title card before the song builds in. The first line is the title and the lines under it are the credits, each with its own size. It applies to slides at the start of a song whose group or label is Title, Judul or Intro (`titlePattern` in `config.js`)
+- section notes (off by default): a small "Bait 2" or "Refrein", or the group name itself, above the first slide of each verse, chorus and bridge
+- text build-in and build-out (off by default): fade, rise, line reveal, swell or blur, or [your own effect](effects/README.md), by word or by line, with their own times and the delay between pieces. They play when lyrics appear or end: at the start and end of a song, around blank slides, and on a clear. Upcoming slides that already show dimly light up piece by piece; set upcoming slides to 0 to make words appear from nothing. Lite rendering skips builds
 
 With **Live** on (the default), every change reaches the screens as you drag: the app's NDI feed, any OBS or vMix browser source, and any other open lyrics page. They restyle in place, without reloading or losing their place in the song. Turn **Live** off to experiment in the preview only, then click **Apply to output** (or **Revert**).
 
