@@ -51,7 +51,8 @@ window.LYRICS_CONFIG = {
   belowBlurPx: 0.6,
   belowScale: 0.96,
 
-  // Visual style: 'column' (scrolling list), 'space' (3D camera path) or 'tunnel' (zoom tunnel)
+  // Visual style: 'column' (scrolling list), or a style from effects/: 'space' (3D camera path), 'tunnel' (zoom tunnel), …
+  // A style's own settings are named fx.style.<style>.<setting>; the two that ship with the app use the names below.
   style: 'column',
   spacePerspective: 110, // camera lens for the 3D styles: smaller = more dramatic depth (vh)
   // 3D space
@@ -77,6 +78,38 @@ window.LYRICS_CONFIG = {
   // Motion
   scrollMs: 520,                          // base duration of the column move
   easing: 'cubic-bezier(0.22, 0.8, 0.26, 1)',
+
+  // Going from one slide's words to the next: 'scroll' (change along with the scroll), 'crossfade' (shift the
+  // focus: brightness, sharpness and size all change in crossfadeMs, whatever the scroll speed) or 'build' (play the builds below here too)
+  slideChange: 'scroll',
+  crossfadeMs: 600,
+  // More than two slides away (back to a chorus): 'scroll' past everything in between, or 'fade' out and in
+  longJump: 'scroll',
+  // The song's title: 'line' (scrolls away like any slide) or 'card' (stands alone, then fades out before the
+  // song builds in). Title slides are the ones at the very start whose group or label matches titlePattern.
+  titleChange: 'line',
+  // On a title card the first line is the title and the lines under it are the credits. Sizes compare to the lyrics.
+  titleSize: 1.2,
+  creditSize: 0.5,
+  creditOpacity: 0.75,
+  titlePattern: '^(title|judul|intro)$',
+
+  // A small note above the first slide of each verse, chorus and bridge, from its group name in ProPresenter:
+  // 'off', 'id' (Bait 2, Refrein) or 'group' (the group name as it is). Size compares to the lyrics.
+  sectionNotes: 'off',
+  noteSize: 0.4,
+  noteOpacity: 0.7,
+
+  // Text build-in / build-out: how the words arrive when lyrics appear (start of a song, after a blank slide
+  // or a clear), and leave when they end. With slideChange: 'build' they also play on every slide; the build-out
+  // then plays while the next slide builds in (ProPresenter only tells us once the slide has changed).
+  // Effects are files in effects/ (see effects/README.md); an effect's own settings are named fx.<in|out>.<effect>.<setting>.
+  buildIn: 'none',       // none, or an effect: fade | rise | reveal | swell | …
+  buildOut: 'none',      // none, or an effect: fade | blur | …
+  buildInMs: 400,        // how long each piece takes
+  buildOutMs: 400,
+  buildBy: 'word',       // word | line: the pieces that move one after another (reveal always goes by line)
+  buildStagger: 35,      // delay between one piece and the next (ms)
 
   // Blank slides (no words): 'hide' skips them; 'space' leaves an empty gap in the scroll, so when a
   // blank slide is live the sung lines move up and nothing sits on the current-slide spot

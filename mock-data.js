@@ -12,7 +12,7 @@
         destination: 'presentation',
         presentation_path: '',
         groups: [
-          { name: 'Title', color: null, slides: [s('Morning Light')] },
+          { name: 'Title', color: null, slides: [s('Morning Light\nWords and music: Sample Writer')] },
           { name: 'Verse 1', color: null, slides: [
             s('Before the sun breaks over the hills\nYour mercy is already here'),
             s('In the quiet I can hear You calling\nEvery shadow starts to clear'),

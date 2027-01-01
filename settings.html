@@ -5,6 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Lyrics Look Settings</title>
 <script src="config.js"></script>
+<script src="effects.js"></script>
+<script src="effects/index.js"></script>
 <style>
   :root {
     --bg: #111214; --panel: #1a1b1f; --line: #2a2c31; --text: #e8e8ea; --muted: #8b8d94;
@@ -185,6 +187,12 @@ const FONTS = [
 
 // Each control edits one config key. Lengths keep their CSS unit (e.g. '5.5vh').
 // Previous (above) and upcoming (below) slides have the same settings, stored under these keys.
+// Text effects come from the files in effects/: each one brings its name and its own settings.
+const effectOptions = (kind) => [['none', 'Off'], ...LyricsEffects.list(kind).map((e) => [e.id, e.name || e.id])];
+const paramControls = (e, extra) => Object.entries(e.params || {}).map(([name, p]) =>
+  Object.assign({}, p, { key: LyricsEffects.keyOf(e, name), label: p.label || name }, extra));
+const effectControls = (kind, chosenBy) => LyricsEffects.list(kind).flatMap((e) => paramControls(e, { showIf: [chosenBy, e.id] }));
+
 const SIDE_KEYS = {
   above: { count: 'aboveCount', color: 'aboveColor', opacity: 'aboveOpacity', fade: 'aboveFade', min: 'aboveMinOpacity', blur: 'blurPx', scale: 'aboveScale' },
   below: { count: 'belowCount', color: 'belowColor', opacity: 'belowOpacity', fade: 'belowFade', min: 'belowMinOpacity', blur: 'belowBlurPx', scale: 'belowScale' },
@@ -211,33 +219,15 @@ function sideControls(side, name, where, further) {
 
 const SECTIONS = [
   ['Style', true, [
-    { key: 'style', label: 'Style', type: 'select', options: [['column', 'Scrolling column'], ['space', '3D space'], ['tunnel', 'Zoom tunnel']],
-      tip: 'Scrolling column: the whole song in a list. 3D space: lines float along a path in depth and the camera glides to each one. Zoom tunnel: each line flies in from the distance and the camera flies forward through them.' },
+    { key: 'style', label: 'Style', type: 'select', options: [['column', 'Scrolling column'], ...LyricsEffects.list('style').map((e) => [e.id, e.name || e.id])],
+      tip: ['Scrolling column: the whole song in a list.', ...LyricsEffects.list('style').filter((e) => e.tip).map((e) => `${e.name || e.id}: ${e.tip}`)].join(' ') },
   ]],
-  ['3D space', true, [
-    { key: 'spaceDepth', label: 'Depth between lines', type: 'range', min: 0, max: 200, step: 1, suffix: 'vh',
-      tip: 'How far apart the lines are going into the screen. More depth means a longer camera flight between slides.' },
-    { key: 'spaceSpread', label: 'Side-to-side swing', type: 'range', min: 0, max: 60, step: 0.5, suffix: 'vw',
-      tip: 'How far lines wander left and right along the path.' },
-    { key: 'spaceRise', label: 'Drop per line', type: 'range', min: -40, max: 40, step: 0.5, suffix: 'vh',
-      tip: 'How much lower each line sits than the one before. Negative makes the path climb.' },
-    { key: 'spaceTurn', label: 'Turn', type: 'range', min: 0, max: 60, step: 0.5, suffix: '°',
-      tip: 'How much each line is turned to face a different way. The camera turns to face each line as it arrives.' },
-    { key: 'spaceRoll', label: 'Tilt', type: 'range', min: 0, max: 30, step: 0.5, suffix: '°',
-      tip: 'How much lines lean. A little adds movement; a lot feels like a roller coaster.' },
-  ], { when: ['space'] }],
-  ['Zoom tunnel', true, [
-    { key: 'tunnelDepth', label: 'Distance between lines', type: 'range', min: 20, max: 600, step: 1, suffix: 'vh',
-      tip: 'How far the camera flies per slide. More distance means the next line starts smaller and the fly-through is faster.' },
-    { key: 'tunnelDrop', label: 'Drop per line', type: 'range', min: -60, max: 60, step: 0.5, suffix: 'vh',
-      tip: 'Each line sits this much lower, so the next one shows below the current one. 0 puts them all dead center.' },
-    { key: 'tunnelTwist', label: 'Twist', type: 'range', min: -45, max: 45, step: 0.5, suffix: '°',
-      tip: 'Each line is turned this much around the tunnel, so the flight spirals.' },
-  ], { when: ['tunnel'] }],
+  // one section per installed style that has settings of its own
+  ...LyricsEffects.list('style').filter((e) => Object.keys(e.params || {}).length).map((e) => [e.name || e.id, true, paramControls(e), { when: [e.id] }]),
   ['Camera', true, [
     { key: 'spacePerspective', label: 'Lens', type: 'range', min: 30, max: 400, step: 1, suffix: 'vh',
       tip: 'Smaller is a wide-angle lens with dramatic depth; larger is flatter and calmer.' },
-  ], { when: ['space', 'tunnel'] }],
+  ], { when: LyricsEffects.list('style').map((e) => e.id) }],
   ['Text', true, [
     { key: 'fontFamily', label: 'Font', type: 'font', tip: 'Typeface for the lyrics. It must be installed on the computer running OBS.' },
     { key: 'fontWeight', label: 'Weight', type: 'select', options: [[100, 'Thin 100'], [200, 'Extra light 200'], [300, 'Light 300'], [400, 'Regular 400'], [500, 'Medium 500'], [600, 'Semibold 600'], [700, 'Bold 700'], [800, 'Extra bold 800'], [900, 'Black 900']], number: true,
@@ -273,6 +263,44 @@ const SECTIONS = [
   ['Motion', true, [
     { key: 'scrollMs', label: 'Scroll time', type: 'range', min: 0, max: 4000, step: 10, suffix: 'ms',
       tip: 'How long the column takes to glide to the new slide. Lower is snappier.' },
+  ]],
+  ['Title and section notes', true, [
+    { key: 'titleChange', label: 'Title slide', type: 'select', options: [['line', 'Like a lyric'], ['card', 'Title card']],
+      tip: 'Title card shows the title alone, then fades it out before the song builds in. It works on slides at the start of a song whose group or label is Title, Judul or Intro.' },
+    { key: 'titleSize', label: 'Title size', type: 'range', min: 0.5, max: 2.5, step: 0.05, suffix: '×', showIf: ['titleChange', 'card'],
+      tip: 'The first line of the title slide, compared to the lyrics.' },
+    { key: 'creditSize', label: 'Credits size', type: 'range', min: 0.2, max: 1.2, step: 0.05, suffix: '×', showIf: ['titleChange', 'card'],
+      tip: 'The lines under the title, such as the hymn number and the writers, compared to the lyrics.' },
+    { key: 'creditOpacity', label: 'Credits brightness', type: 'range', min: 0.1, max: 1, step: 0.05, showIf: ['titleChange', 'card'],
+      tip: 'How bright the credits are. 1 is as bright as the title.' },
+    { key: 'sectionNotes', label: 'Section notes', type: 'select', options: [['off', 'Off'], ['id', 'Bait / Refrein'], ['group', 'Group name']],
+      tip: 'A small note above the first slide of each verse, chorus and bridge. It comes from the group names in ProPresenter: Verse 2 shows as Bait 2, Chorus as Refrein. Intro, Interlude and Ending get none.' },
+    { key: 'noteSize', label: 'Note size', type: 'range', min: 0.2, max: 1, step: 0.05, suffix: '×',
+      tip: 'Compared to the lyrics.' },
+    { key: 'noteOpacity', label: 'Note brightness', type: 'range', min: 0.1, max: 1, step: 0.05,
+      tip: 'How bright the note is. 1 is as bright as the words under it.' },
+  ]],
+  ['Text build-in / build-out', true, [
+    { key: 'slideChange', label: 'Between slides', type: 'select', options: [['scroll', 'Change with the scroll'], ['crossfade', 'Shift focus'], ['build', 'Build out and in']],
+      tip: 'What the words do when one slide of a song follows another. Change with the scroll takes as long as the scroll. Shift focus has its own time: the new line gets bright, sharp and full size together, while the scroll can stay slow. Build out and in plays the builds below on every slide.' },
+    { key: 'crossfadeMs', label: 'Focus time', type: 'range', min: 50, max: 3000, step: 50, suffix: 'ms', showIf: ['slideChange', 'crossfade'],
+      tip: 'How long the new line takes to get bright, sharp and full size. The old line leaves a little quicker. About 700 ms suits slow songs, 350 ms fast ones.' },
+    { key: 'longJump', label: 'Long jumps', type: 'select', options: [['scroll', 'Scroll there'], ['fade', 'Fade out and in']],
+      tip: 'Going more than two slides away, such as back to a chorus. Fade out and in moves while the words are hidden, so nothing rushes past.' },
+    { key: 'buildIn', label: 'Build in', type: 'select', options: effectOptions('in'),
+      tip: 'How the words arrive when lyrics appear: at the start of a song, after a blank slide or after a clear. For every slide, set Between slides to Build out and in. Upcoming slides that already show dimly light up piece by piece. To make words appear from nothing, set Upcoming slides to show 0.' },
+    { key: 'buildInMs', label: 'Build-in time', type: 'range', min: 0, max: 2000, step: 10, suffix: 'ms',
+      tip: 'How long each word or line takes to arrive.' },
+    ...effectControls('in', 'buildIn'),
+    { key: 'buildOut', label: 'Build out', type: 'select', options: effectOptions('out'),
+      tip: 'How the words leave when lyrics end: at the end of a song, on a blank slide or on a clear.' },
+    { key: 'buildOutMs', label: 'Build-out time', type: 'range', min: 0, max: 2000, step: 10, suffix: 'ms',
+      tip: 'How long each word or line takes to leave.' },
+    ...effectControls('out', 'buildOut'),
+    { key: 'buildBy', label: 'Animate by', type: 'select', options: [['word', 'Word'], ['line', 'Line']],
+      tip: 'Move the text one word at a time, or one line at a time. Line reveal always goes line by line.' },
+    { key: 'buildStagger', label: 'Delay between', type: 'range', min: 0, max: 300, step: 5, suffix: 'ms',
+      tip: 'Wait between one word or line and the next. 0 moves them all together. Long slides are sped up so the last word starts within 0.8 seconds.' },
   ]],
 ];
 function pct(v) { return Math.round(v * 100) + '%'; }
@@ -337,7 +365,11 @@ function buildControls() {
   const root = $('#controls');
   for (const [title, open, controls, opts = {}] of SECTIONS) {
     const rows = el('div', { className: 'rows' });
-    for (const c of controls) rows.append(buildControl(c));
+    for (const c of controls) {
+      const row = buildControl(c);
+      if (c.showIf) rowsByChoice.push([row, ...c.showIf]);   // an effect's settings show while it is chosen
+      rows.append(row);
+    }
     const reset = el('button', { type: 'button', className: 'sec-reset', textContent: 'Defaults', title: `Put the ${title} settings back to their defaults` });
     reset.addEventListener('click', (e) => {
       e.preventDefault(); e.stopPropagation();   // don't open/close the section
@@ -387,7 +419,15 @@ function buildControl(c) {
   if (c.type === 'select') {
     const sel = el('select', { id, on: { change: () => change(c.key, c.number ? Number(sel.value) : sel.value) } },
       ...c.options.map(([v, t]) => el('option', { value: v, textContent: t })));
-    setters.push(() => { sel.value = draft[c.key]; });
+    setters.push(() => {
+      const v = draft[c.key];
+      sel.querySelectorAll('[data-missing]').forEach((o) => o.remove());
+      if (![...sel.options].some((o) => o.value === String(v))) {      // e.g. an effect whose file was removed
+        const o = el('option', { value: v, textContent: `${v} (not installed)` });
+        o.dataset.missing = '1'; sel.append(o);
+      }
+      sel.value = v;
+    });
     return el('div', { className: 'row wide' }, label, sel);
   }
 
@@ -518,15 +558,18 @@ function cssFamily(name) {
 
 /* ---------------------------------------------------------------- state */
 
-const pick = (o) => Object.fromEntries(KEYS.map((k) => [k, o[k]]));
+// settings of effects that aren't installed right now are carried along, so putting the file back restores them
+const uninstalled = (o) => Object.fromEntries(Object.entries(o).filter(([k, v]) => !KEYS.includes(k) && (k.startsWith('fx.') || (k in DEFAULTS && v !== DEFAULTS[k]))));
+const pick = (o) => Object.assign(Object.fromEntries(KEYS.map((k) => [k, o[k]])), uninstalled(o));
 const full = (look) => pick(Object.assign({}, DEFAULTS, look));
 // Only store what differs from config.js, so later edits to config.js still apply to untouched values.
-const diff = (o) => Object.fromEntries(KEYS.filter((k) => o[k] !== DEFAULTS[k]).map((k) => [k, o[k]]));
+const diff = (o) => Object.assign(Object.fromEntries(KEYS.filter((k) => o[k] !== DEFAULTS[k]).map((k) => [k, o[k]])), uninstalled(o));
 const same = (a, b) => KEYS.every((k) => a[k] === b[k]);
 
-const sectionsByStyle = [];
+const sectionsByStyle = [], rowsByChoice = [];
 function refresh(syncControls) {
   if (syncControls) setters.forEach((s) => s());
+  for (const [row, key, value] of rowsByChoice) row.classList.toggle('hidden', draft[key] !== value);
   for (const [sec, styles] of sectionsByStyle) sec.classList.toggle('hidden', !styles.includes(draft.style || 'column'));
   $('#undo').disabled = !history.past.length;
   $('#redo').disabled = !history.future.length;
